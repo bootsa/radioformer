@@ -85,13 +85,13 @@ export function soapAction(h: FaceRequest['headers']): string {
   return raw.split('#')[1] ?? '';
 }
 
-export function deviceDescription(opts: { uuid: string; name: string; modelName: string; manufacturer: string }): string {
+export function deviceDescription(opts: { uuid: string; name: string; modelName: string; manufacturer: string; vendorId?: string; features?: string }): string {
   const services = SERVICES.map(
     (s) =>
       `<service><serviceType>${s.type}</serviceType><serviceId>${s.id}</serviceId><SCPDURL>${RENDERER_PREFIX}/${s.dir}/scpd.xml</SCPDURL><controlURL>${RENDERER_PREFIX}/${s.dir}/control</controlURL><eventSubURL>${RENDERER_PREFIX}/${s.dir}/event</eventSubURL></service>`,
   ).join('');
   return `<?xml version="1.0" encoding="utf-8"?>
-<root xmlns="urn:schemas-upnp-org:device-1-0" xmlns:dlna="urn:schemas-dlna-org:device-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType><friendlyName>${xmlText(opts.name)}</friendlyName><manufacturer>${xmlText(opts.manufacturer)}</manufacturer><modelName>${xmlText(opts.modelName)}</modelName><modelDescription>Radioformer front door</modelDescription><UDN>uuid:${opts.uuid}</UDN><dlna:X_DLNADOC>DMR-1.50</dlna:X_DLNADOC><serviceList>${services}</serviceList></device></root>`;
+<root xmlns="urn:schemas-upnp-org:device-1-0" xmlns:dlna="urn:schemas-dlna-org:device-1-0" xmlns:fsns="urn:schemas-frontier-silicon-com:ir-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType><friendlyName>${xmlText(opts.name)}</friendlyName><manufacturer>${xmlText(opts.manufacturer)}</manufacturer><modelName>${xmlText(opts.modelName)}</modelName><modelDescription>Radioformer front door</modelDescription><UDN>uuid:${opts.uuid}</UDN><dlna:X_DLNADOC>DMR-1.50</dlna:X_DLNADOC>${opts.vendorId ? `<netRemoteVendorId>${xmlText(opts.vendorId)}</netRemoteVendorId>` : ''}${opts.features ? `<fsns:X_Features>${xmlText(opts.features)}</fsns:X_Features>` : ''}<serviceList>${services}</serviceList></device></root>`;
 }
 
 export class RendererFace {
@@ -100,7 +100,7 @@ export class RendererFace {
   readonly #scpd = new Map<string, { at: number; text: string }>();
   readonly #events = new Map<ServiceDir, EventState>();
   #base: string | undefined;
-  #identity: { manufacturer: string; modelName: string } = { manufacturer: 'Roberts Radio Limited', modelName: 'Radioformer' };
+  #identity: { manufacturer: string; modelName: string; vendorId: string; features: string } = { manufacturer: 'Roberts Radio Limited', modelName: 'Radioformer', vendorId: '', features: '' };
 
   constructor(opts: RendererOptions) {
     this.#opts = opts;
@@ -128,6 +128,9 @@ export class RendererFace {
     this.#identity = {
       manufacturer: /<manufacturer>([^<]*)</.exec(res.body)?.[1] ?? this.#identity.manufacturer,
       modelName: /<modelName>([^<]*)</.exec(res.body)?.[1] ?? this.#identity.modelName,
+      // what apps such as UNDOK look for to recognise a radio they can control
+      vendorId: /<netRemoteVendorId>([^<]*)</.exec(res.body)?.[1] ?? this.#identity.vendorId,
+      features: /<(?:\w+:)?X_Features>([^<]*)</.exec(res.body)?.[1] ?? this.#identity.features,
     };
     const value = { base: url, services };
     this.#upstream = { at: Date.now(), value };
@@ -136,7 +139,7 @@ export class RendererFace {
 
   async handle(req: FaceRequest): Promise<FaceResponse> {
     try {
-      if (req.method === 'GET' && req.path === `${RENDERER_PREFIX}/desc.xml`) {
+      if (req.method === 'GET' && (req.path === `${RENDERER_PREFIX}/desc.xml` || req.path === '/dd.xml')) {
         await this.#discover().catch(() => undefined);
         return xml(200, deviceDescription({ uuid: this.#opts.uuid, name: this.#opts.name, ...this.#identity }));
       }

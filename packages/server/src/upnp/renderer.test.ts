@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { httpRequest } from './http.ts';
 import { RendererFace, blankTrackDetails, deviceDescription, soapAction } from './renderer.ts';
 
-const DD = (port: number) => `<?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0"><device><manufacturer>Roberts</manufacturer><modelName>Stream94i</modelName><serviceList>
+const DD = (port: number) => `<?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0"><device><netRemoteVendorId>undok</netRemoteVendorId><fsns:X_Features>IR, Media, DMR, </fsns:X_Features><manufacturer>Roberts</manufacturer><modelName>Stream94i</modelName><serviceList>
 <service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><serviceId>urn:upnp-org:serviceId:AVTransport</serviceId><SCPDURL>AVTransport/scpd.xml</SCPDURL><controlURL>AVTransport/control</controlURL><eventSubURL>AVTransport/event</eventSubURL></service>
 <service><serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType><serviceId>x</serviceId><SCPDURL>RenderingControl/scpd.xml</SCPDURL><controlURL>RenderingControl/control</controlURL><eventSubURL>RenderingControl/event</eventSubURL></service>
 </serviceList></device><!-- ${port} --></root>`;
@@ -62,6 +62,9 @@ test('commands go to the radio after it has been prepared, and answers come back
     const desc = await face.handle(faceReq('GET', '/upnp/desc.xml'));
     assert.equal(desc.status, 200);
     assert.match(desc.body, /<modelName>Stream94i<\/modelName>/);
+    assert.match(desc.body, /<netRemoteVendorId>undok<\/netRemoteVendorId>/);
+    assert.match(desc.body, /<fsns:X_Features>IR, Media, DMR, <\/fsns:X_Features>/);
+    assert.equal((await face.handle(faceReq('GET', '/dd.xml'))).body, desc.body); // the radio's own address works too
     assert.equal((await face.handle(faceReq('GET', '/upnp/AVTransport/scpd.xml'))).body, '<scpd/>');
 
     const play = await face.handle(faceReq('POST', '/upnp/AVTransport/control', { soapaction: '"urn:schemas-upnp-org:service:AVTransport:1#Play"' }, '<Play/>'));
