@@ -11,7 +11,7 @@ interface Segment {
 /** The picture address has a `{recipe}` placeholder for the size. */
 const cover = (url: string | null | undefined): string => (url && /^https:\/\//.test(url) ? url.replace('{recipe}', '400x400') : '');
 
-function toTrack(s: Segment, nowSec: number): NowPlayingTrack {
+function toTrack(s: Segment, nowSec: number, art: boolean): NowPlayingTrack {
   const primary = trim(s.titles?.primary);
   const secondary = trim(s.titles?.secondary);
   const length = Math.max(0, (s.offset?.end ?? 0) - (s.offset?.start ?? 0));
@@ -22,7 +22,7 @@ function toTrack(s: Segment, nowSec: number): NowPlayingTrack {
     album: '',
     year: null,
     label: '',
-    cover: cover(s.image_url),
+    cover: art ? cover(s.image_url) : '',
     // the feed's times are relative to the programme, so these are estimates from the moment we looked
     start: s.offset?.now_playing ? nowSec : nowSec - length,
     end: s.offset?.now_playing ? nowSec + length : nowSec,
@@ -33,12 +33,15 @@ function toTrack(s: Segment, nowSec: number): NowPlayingTrack {
 export function parseBbcSegments(data: unknown, nowSec: number): NowPlaying {
   const items = (((data as { data?: Segment[] } | null)?.data ?? []) as Segment[]).filter((s) => s?.segment_type === 'music' && trim(s.titles?.primary));
   const current = items.find((s) => s.offset?.now_playing) ?? null;
-  const track = current ? toTrack(current, nowSec) : null;
+  // when every track carries the same picture it is the BBC's grey default, not artwork
+  const pictures = new Set(items.map((s) => s.image_url ?? ''));
+  const art = items.length < 2 || pictures.size > 1;
+  const track = current ? toTrack(current, nowSec, art) : null;
   return {
     title: track ? (track.artist ? `${track.artist} - ${track.title}` : track.title) : '',
     track,
     programme: null,
-    previous: items.filter((s) => !s.offset?.now_playing).slice(0, 5).map((s) => toTrack(s, nowSec)),
+    previous: items.filter((s) => !s.offset?.now_playing).slice(0, 5).map((s) => toTrack(s, nowSec, art)),
     next: null,
     fetchedAt: nowSec,
   };
