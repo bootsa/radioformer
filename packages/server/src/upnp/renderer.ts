@@ -5,7 +5,7 @@ import { httpRequest } from './http.ts';
  * A UPnP/DLNA media renderer that stands in front of the radio's own renderer, so apps such as Music Assistant
  * talk to Radioformer and Radioformer keeps control of the radio. Playback commands are passed on to the radio's
  * renderer; the radio is switched to its music player first, and track details are left out because the radio's
- * renderer does not cope with them.
+ * renderer was thought not to cope with them (see `metadata`); by default they are passed on.
  */
 
 const SERVICES = [
@@ -27,6 +27,8 @@ export interface RendererOptions {
   name: string;
   /** Address apps use to reach this face (used for the radio's event callbacks). Default: the Host header of the request. */
   publicBase?: string | undefined;
+  /** What to do with the track details (title, artist, picture) apps send: pass them on, or leave them out. */
+  metadata?: 'pass' | 'blank' | undefined;
   /** Called before a new track is handed to the radio: switch it to its music player. */
   prepare?: (() => Promise<void>) | undefined;
   log?: (msg: string) => void;
@@ -175,7 +177,7 @@ export class RendererFace {
     const action = soapAction(req.headers);
     let body = req.body;
     if (dir === 'AVTransport' && (action === 'SetAVTransportURI' || action === 'SetNextAVTransportURI')) {
-      body = blankTrackDetails(body);
+      if (this.#opts.metadata === 'blank') body = blankTrackDetails(body);
       if (action === 'SetAVTransportURI' && this.#opts.prepare) {
         try {
           await this.#opts.prepare();

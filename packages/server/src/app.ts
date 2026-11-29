@@ -23,7 +23,7 @@ import { RadioManager } from './radios.ts';
 export const VERSION = '0.1.0';
 
 type AppConfig = Pick<Config, 'WEB_DIR' | 'LOG_LEVEL' | 'ADMIN_TOKEN' | 'PUBLIC_URL' | 'ALLOW_PRIVATE_UPSTREAMS' | 'MAX_STREAMS'> &
-  Partial<Pick<Config, 'FSAPI_FACE_PORT' | 'FSAPI_FACE_PIN' | 'FSAPI_FACE_RADIO' | 'FSAPI_FACE_NAME' | 'FSAPI_FACE_ASSET_URL' | 'UPNP_FACE_PORT' | 'UPNP_FACE_NAME' | 'UPNP_FACE_RADIO' | 'UPNP_FACE_UUID' | 'UPNP_FACE_PUBLIC_URL' | 'UPNP_FACE_MODE'>>;
+  Partial<Pick<Config, 'FSAPI_FACE_PORT' | 'FSAPI_FACE_PIN' | 'FSAPI_FACE_RADIO' | 'FSAPI_FACE_NAME' | 'FSAPI_FACE_ASSET_URL' | 'UPNP_FACE_PORT' | 'UPNP_FACE_NAME' | 'UPNP_FACE_RADIO' | 'UPNP_FACE_UUID' | 'UPNP_FACE_PUBLIC_URL' | 'UPNP_FACE_MODE' | 'UPNP_FACE_METADATA'>>;
 
 function baseUrl(req: FastifyRequest, config: AppConfig): string {
   if (config.PUBLIC_URL) return config.PUBLIC_URL.replace(/\/$/, '');
@@ -202,6 +202,7 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
       name: config.UPNP_FACE_NAME || (label ? `${label}+` : 'Radioformer'),
       modePattern: new RegExp(config.UPNP_FACE_MODE ?? 'music player', 'i'),
       publicBase: config.UPNP_FACE_PUBLIC_URL,
+      metadata: config.UPNP_FACE_METADATA ?? 'pass',
       manager,
       radioHost: () => library.getRadio(radioId)?.host || null,
       log: (m) => app.log.info(m),

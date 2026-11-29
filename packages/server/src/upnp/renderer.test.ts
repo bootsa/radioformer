@@ -57,7 +57,7 @@ test('commands go to the radio after it has been prepared, and answers come back
     else res.writeHead(200, { 'Content-Type': 'text/xml' }).end('<ok/>');
   });
   const order: string[] = [];
-  const face = new RendererFace({ upstream: () => `http://127.0.0.1:${radio.port}/dd.xml`, uuid: 'u', name: 'N', prepare: async () => void order.push('prepare') });
+  const face = new RendererFace({ upstream: () => `http://127.0.0.1:${radio.port}/dd.xml`, uuid: 'u', name: 'N', metadata: 'blank', prepare: async () => void order.push('prepare') });
   try {
     const desc = await face.handle(faceReq('GET', '/upnp/desc.xml'));
     assert.equal(desc.status, 200);
@@ -154,4 +154,16 @@ test('subscribing without a callback is refused; an unreachable radio gives 503'
   assert.equal((await nothing.handle(faceReq('GET', '/upnp/AVTransport/scpd.xml'))).status, 503);
   await face.close();
   await httpRequest('http://127.0.0.1:1/', { timeoutMs: 200 }).catch(() => undefined);
+});
+
+test('by default the track details reach the radio', async () => {
+  const radio = await listen((req, _b, res) => (req.url === '/dd.xml' ? res.end(DD(0)) : res.end('<ok/>')));
+  const face = new RendererFace({ upstream: () => `http://127.0.0.1:${radio.port}/dd.xml`, uuid: 'u', name: 'N' });
+  try {
+    await face.handle(faceReq('POST', '/upnp/AVTransport/control', { soapaction: '"x#SetAVTransportURI"' }, '<CurrentURI>a</CurrentURI><CurrentURIMetaData>&lt;DIDL-Lite/&gt;</CurrentURIMetaData>'));
+    assert.match(radio.seen.filter((x) => x.method === 'POST').at(-1)!.body, /<CurrentURIMetaData>&lt;DIDL-Lite\/&gt;<\/CurrentURIMetaData>/);
+  } finally {
+    await face.close();
+    radio.server.close();
+  }
 });

@@ -12,6 +12,7 @@ export interface UpnpFaceOptions {
   /** Pattern for the label of the mode that plays streams sent by apps. */
   modePattern: RegExp;
   publicBase?: string | undefined;
+  metadata: 'pass' | 'blank';
   manager: RadioManager;
   /** The radio's own renderer, e.g. http://192.168.222.223:8080/dd.xml (default: derived from the radio's address). */
   upstreamUrl?: string | undefined;
@@ -53,6 +54,7 @@ export function startUpnpFace(opts: UpnpFaceOptions): { close(): Promise<void> }
     uuid: opts.uuid,
     name: opts.name,
     publicBase: opts.publicBase,
+    metadata: opts.metadata,
     prepare: () => switchToPlayerMode(opts.manager, opts.radioId, opts.modePattern, opts.log),
     log: opts.log,
   });

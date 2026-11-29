@@ -39,6 +39,8 @@ const Env = z.object({
   UPNP_FACE_PUBLIC_URL: z.preprocess(blank, z.url().optional()),
   /** Pattern (case-insensitive) for the label of the radio mode that plays what apps send. */
   UPNP_FACE_MODE: z.string().default('music player'),
+  /** Track details from apps: `pass` them to the radio's renderer (shows title, artist, picture) or `blank` them. */
+  UPNP_FACE_METADATA: z.enum(['pass', 'blank']).default('pass'),
   MAX_STREAMS: z.coerce.number().int().min(1).max(100).default(8),
 });
 export type Config = z.infer<typeof Env>;
