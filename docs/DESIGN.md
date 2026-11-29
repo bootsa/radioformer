@@ -1,5 +1,7 @@
 # Radioformer: design note
 
+See also `ROADMAP.md` (what is planned, in order) and `DECISIONS.md` (choices made without asking).
+
 Status: draft 1, 23 Nov 2026. Written before any code, to be argued with.
 
 Radioformer is a small self-hosted server that stands in for the online service that Frontier Silicon
