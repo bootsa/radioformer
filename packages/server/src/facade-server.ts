@@ -9,6 +9,8 @@ export interface FacadeServerOptions {
   radioId: number;
   /** Name apps see; empty means the radio's name plus "+". */
   name: string;
+  /** Identity of the UPnP renderer face (what the radio's own `dmruuid` is replaced with). */
+  dmrUuid?: string | undefined;
   /** Base address for pictures, or undefined to leave the radio's own addresses alone. */
   assetUrl?: string | undefined;
   manager: RadioManager;
@@ -35,7 +37,7 @@ export function pictureRewriter(assetUrl: string | undefined): (uri: string) => 
 
 export function startFacade(opts: FacadeServerOptions): { close(): Promise<void> } {
   const rewriteUri = pictureRewriter(opts.assetUrl);
-  const facade = new FsapiFacade({ upstream: () => opts.manager.get(opts.radioId)?.client ?? null, pin: opts.pin, friendlyName: opts.name, rewriteUri });
+  const facade = new FsapiFacade({ upstream: () => opts.manager.get(opts.radioId)?.client ?? null, pin: opts.pin, friendlyName: opts.name, rewriteUri, ...(opts.dmrUuid ? { dmrUuid: opts.dmrUuid } : {}) });
 
   const refreshIdentity = async () => {
     try {

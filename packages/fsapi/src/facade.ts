@@ -10,6 +10,8 @@ export interface FacadeOptions {
   pin: string;
   /** The name apps see. Default: the real radio's name followed by "+", so the two are never confused. */
   friendlyName?: string;
+  /** Identity of the UPnP renderer this radio presents; apps such as UNDOK check that it matches the radio's own `dmruuid`. */
+  dmrUuid?: string;
   version?: string;
   /** Virtual sessions idle for this long are dropped. */
   sessionTtlMs?: number;
@@ -43,6 +45,7 @@ interface Session {
 const XML = 'text/xml';
 const NAME_NODE = 'netremote.sys.info.friendlyname';
 const PICTURE_NODE = 'netremote.play.info.graphicuri';
+const DMR_NODE = 'netremote.sys.info.dmruuid';
 const MODE_NODE = 'netremote.sys.mode';
 const lower = (n: string) => n.toLowerCase();
 const ok = (inner = ''): FacadeResponse => ({ status: 200, contentType: XML, body: `<fsapiResponse>\n<status>FS_OK</status>\n${inner}</fsapiResponse>\n` });
@@ -70,7 +73,7 @@ export class FsapiFacade {
   #version = '';
 
   constructor(opts: FacadeOptions) {
-    this.#o = { friendlyName: '', version: 'radioformer', sessionTtlMs: 10 * 60_000, cacheMs: 1000, keepAliveMs: 10_000, rewriteUri: (u: string) => u, ...opts };
+    this.#o = { friendlyName: '', dmrUuid: '', version: 'radioformer', sessionTtlMs: 10 * 60_000, cacheMs: 1000, keepAliveMs: 10_000, rewriteUri: (u: string) => u, ...opts };
   }
 
   get sessionCount(): number {
@@ -194,6 +197,7 @@ export class FsapiFacade {
   async #get(up: FsapiClient, rest: string): Promise<FacadeResponse> {
     const key = rest.slice(4).toLowerCase();
     if (key === NAME_NODE) return ok(`<value><c8_array>${escapeXml(this.#virtualName)}</c8_array></value>\n`);
+    if (key === DMR_NODE && this.#o.dmrUuid) return ok(`<value><c8_array>${escapeXml(this.#o.dmrUuid)}</c8_array></value>\n`);
     const hit = this.#cache.get(key);
     if (hit && Date.now() - hit.at < this.#o.cacheMs) return { status: 200, contentType: XML, body: hit.xml };
     const r = await up.raw(rest);

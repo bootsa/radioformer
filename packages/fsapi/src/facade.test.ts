@@ -30,6 +30,17 @@ const call = (path: string, query: Record<string, string | string[]> = {}, pin =
 const open = async (): Promise<string> => /<sessionId>(\d+)</.exec((await call('/fsapi/CREATE_SESSION')).body)![1]!;
 const value = (body: string) => /<value><(?:u8|u32|s16|c8_array)>([^<]*)</.exec(body)?.[1];
 
+test('the renderer identity is the face\'s own when one is configured', async () => {
+  const f = new FsapiFacade({ upstream: () => client, pin: '4321', dmrUuid: '44f3be0d-aaaa' });
+  try {
+    const q = new URLSearchParams({ pin: '4321' });
+    const r = await f.handle({ path: '/fsapi/GET/netRemote.sys.info.dmruuid', query: q, host: 'x' });
+    assert.equal(value(r.body), '44f3be0d-aaaa');
+  } finally {
+    f.close();
+  }
+});
+
 test('the device document points apps at the virtual radio', async () => {
   facade.learn('DanceHall', 'ir-mmi-test');
   const r = await call('/device');

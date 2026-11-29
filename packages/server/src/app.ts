@@ -186,6 +186,7 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
       radioId: config.FSAPI_FACE_RADIO ?? 1,
       name: config.FSAPI_FACE_NAME ?? '',
       assetUrl: config.FSAPI_FACE_ASSET_URL,
+      dmrUuid: config.UPNP_FACE_PORT ? (config.UPNP_FACE_UUID ?? rendererUuid(config.UPNP_FACE_RADIO ?? 1)) : undefined,
       manager,
       log: (m) => app.log.info(m),
     });
