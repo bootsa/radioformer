@@ -51,6 +51,8 @@ export function startFacade(opts: FacadeServerOptions): { close(): Promise<void>
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
+    // discovery and new sessions are rare and tell us whether an app can reach us at all; ordinary polling is not logged
+    if (url.pathname === '/device' || url.pathname.endsWith('/CREATE_SESSION')) opts.log(`fsapi face: ${req.method} ${url.pathname} from ${req.socket.remoteAddress ?? '?'} (host ${req.headers.host ?? '?'}, ${String(req.headers['user-agent'] ?? '')})`);
     facade
       .handle({ path: url.pathname, query: url.searchParams, host: req.headers.host ?? `${opts.host}:${opts.port}` })
       .then((r) => {
