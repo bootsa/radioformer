@@ -1,4 +1,5 @@
 import type { NowPlaying } from '@radioformer/core';
+import { fetchBbc } from './bbc.ts';
 import { fetchRadioFrance } from './radiofrance.ts';
 
 export interface MetadataProvider {
@@ -19,7 +20,10 @@ export interface HubOptions {
   log?: (msg: string) => void;
 }
 
-const DEFAULT_PROVIDERS: Record<string, MetadataProvider> = { radiofrance: { fetch: (ref) => fetchRadioFrance(ref) } };
+const DEFAULT_PROVIDERS: Record<string, MetadataProvider> = {
+  radiofrance: { fetch: (ref) => fetchRadioFrance(ref) },
+  bbc: { fetch: (ref) => fetchBbc(ref) },
+};
 
 interface Entry {
   latest: NowPlaying | null;
