@@ -56,3 +56,9 @@ test('a second device in the same responder has its own identity', () => {
   const type = { st: 'urn:schemas-upnp-org:device:MediaRenderer:1', uuid: 'dev-1', location: dev.location };
   assert.match(searchResponse(type, 'main', '10.0.0.2'), /USN: uuid:dev-1::urn:schemas-upnp-org:device:MediaRenderer:1\r\n/);
 });
+
+test('extra headers are added to search answers only', () => {
+  const withName = { ...ad, extraHeaders: { 'SPEAKER-NAME': 'Dancehall+' } };
+  assert.match(searchResponse(withName, 'u', '10.0.0.2'), /\r\nSPEAKER-NAME: Dancehall\+\r\n/);
+  assert.doesNotMatch(notifyMessage(withName, 'u', '10.0.0.2', true), /SPEAKER-NAME/);
+});

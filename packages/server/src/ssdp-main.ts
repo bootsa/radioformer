@@ -2,6 +2,8 @@ import { FSAPI_ST, UPNP_TYPES, rendererUuid, startSsdp, stableUuid } from './ssd
 
 /** Small stand-alone process (run with host networking) that makes the FSAPI face and the renderer face discoverable. */
 const port = Number(process.env['SSDP_FSAPI_PORT'] ?? 8082);
+const speakerName = process.env['SSDP_SPEAKER_NAME'] ?? process.env['SSDP_NAME'] ?? '';
+const fsapiOnPort80 = process.env['SSDP_FSAPI_ON_PORT_80'] === 'true';
 const upnpPort = Number(process.env['SSDP_UPNP_PORT'] ?? 0);
 const upnpRadio = Number(process.env['SSDP_UPNP_RADIO'] ?? 1);
 const name = process.env['SSDP_NAME'] ?? 'radioformer-fsapi';
@@ -16,7 +18,16 @@ const s = startSsdp({
   uuid,
   multicast: true,
   log: (m) => console.log(m),
-  advertisements: [{ st: FSAPI_ST, location: (ip) => `http://${ip}:${port}/device`, server: 'FOS/1.0 UPnP/1.0 Jupiter/6.5' }, ...upnpAds],
+  advertisements: [
+    {
+      st: FSAPI_ST,
+      // like the radio itself: the control interface on port 80 (the front proxy hands /device and /fsapi to the face) and its speaker name
+      location: (ip) => (fsapiOnPort80 ? `http://${ip}:80/device` : `http://${ip}:${port}/device`),
+      server: 'FOS/1.0 UPnP/1.0 Jupiter/6.5',
+      extraHeaders: { ...(speakerName ? { 'SPEAKER-NAME': speakerName } : {}), 'X-Update_Available': 'No' },
+    },
+    ...upnpAds,
+  ],
 });
 console.log(`advertising ${FSAPI_ST} as uuid:${uuid}, port ${port}`);
 if (upnpPort) console.log(`advertising the media renderer as uuid:${upnpUuid}, port ${upnpPort}`);

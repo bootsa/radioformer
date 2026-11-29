@@ -10,6 +10,8 @@ export interface Advertisement {
   location: (localAddress: string) => string;
   /** Identity this advertisement belongs to, when it is not the process's own (a second device). */
   uuid?: string;
+  /** Extra headers in the answer to a search (the radio adds SPEAKER-NAME, which UNDOK lists radios by). */
+  extraHeaders?: Record<string, string>;
   /** The SERVER header apps may look at. */
   server?: string;
 }
@@ -74,6 +76,7 @@ export function searchResponse(ad: Advertisement, uuid: string, localAddress: st
     `SERVER: ${ad.server ?? 'FOS/1.0 UPnP/1.0 Radioformer/0.1'}`,
     `ST: ${ad.st}`,
     `USN: ${usnFor(ad, uuid)}`,
+    ...Object.entries(ad.extraHeaders ?? {}).map(([k, v]) => `${k}: ${v}`),
     '',
     '',
   ].join('\r\n');
