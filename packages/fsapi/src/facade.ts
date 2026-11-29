@@ -83,8 +83,10 @@ export class FsapiFacade {
     const rest = req.path.slice('/fsapi/'.length);
     if (req.query.get('pin') !== this.#o.pin) return text(403);
     if (rest === 'CREATE_SESSION') return this.#create();
-    const sid = req.query.get('sid') ?? '';
-    const session = this.#sessions.get(sid);
+    // The radio also answers requests that carry only the PIN (UNDOK's first check does this); they get a throw-away session.
+    const hasSid = req.query.has('sid');
+    const sid = hasSid ? (req.query.get('sid') ?? '') : '-';
+    const session = hasSid ? this.#sessions.get(sid) : { lastSeen: Date.now(), queue: [], waiters: new Set<() => void>() };
     if (!session) return text(404, '404 Error');
     session.lastSeen = Date.now();
     const up = this.#o.upstream();

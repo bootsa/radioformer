@@ -46,6 +46,14 @@ test('sessions: wrong PIN refused, unknown session is a 404 like the radio, dele
   assert.equal((await call('/fsapi/GET/netRemote.sys.power', { sid })).status, 404);
 });
 
+test('a read with only the PIN is answered, as the radio does (no session needed)', async () => {
+  const r = await call('/fsapi/GET/netRemote.sys.audio.volume');
+  assert.equal(r.status, 200);
+  assert.equal(value(r.body), '7');
+  assert.equal(facade.sessionCount, 0);
+  assert.equal((await call('/fsapi/GET/netRemote.sys.audio.volume', {}, '0000')).status, 403);
+});
+
 test('many apps, one real session', async () => {
   const a = await open();
   const b = await open();
