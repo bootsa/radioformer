@@ -104,7 +104,7 @@ export class FsapiFacade {
       const navResponse = await this.#nav(sid, up, rest, req.query);
       if (navResponse) return navResponse;
       if (rest === 'GET_NOTIFIES') return await this.#notifies(session);
-      if (rest === 'GET_MULTIPLE') return await this.#multiple(up, req.query.getAll('node'));
+      if (rest === 'GET_MULTIPLE') return await this.#multiple(up, req.query.getAll('node'), hasSid);
       if (rest.startsWith('GET/')) return await this.#get(up, rest);
       if (rest.startsWith('SET/')) return await this.#set(up, rest, req.query);
       const params: Record<string, string> = {};
@@ -215,7 +215,8 @@ export class FsapiFacade {
   }
 
   /** Splits big batched reads into pieces the radio accepts and joins the answers. */
-  async #multiple(up: FsapiClient, nodes: string[]): Promise<FacadeResponse> {
+  /** `quirk`: answers to session requests start with an empty failed entry (as the 94i's do); requests without a session do not get one. */
+  async #multiple(up: FsapiClient, nodes: string[], quirk = true): Promise<FacadeResponse> {
     const parts: string[] = [];
     for (let i = 0; i < nodes.length; i += MAX_MULTIPLE) {
       const r = await up.raw('GET_MULTIPLE', { node: nodes.slice(i, i + MAX_MULTIPLE) });
@@ -233,7 +234,7 @@ export class FsapiFacade {
         parts.push(m ? m[0] : `<fsapiResponse>\n<node>${node}</node>\n<status>${resp.status}</status>\n</fsapiResponse>`);
       }
     }
-    return { status: 200, contentType: XML, body: `<fsapiGetMultipleResponse>\n<fsapiResponse>\n<status>FS_PACKET_BAD</status>\n</fsapiResponse>\n${parts.join('\n')}\n</fsapiGetMultipleResponse>\n` };
+    return { status: 200, contentType: XML, body: `<fsapiGetMultipleResponse>\n${quirk ? '<fsapiResponse>\n<status>FS_PACKET_BAD</status>\n</fsapiResponse>\n' : ''}${parts.join('\n')}\n</fsapiGetMultipleResponse>\n` };
   }
 
   /** Hands out this session's pending changes; holds the request for a while when there are none. */

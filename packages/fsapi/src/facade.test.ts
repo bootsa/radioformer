@@ -57,6 +57,15 @@ test('sessions: wrong PIN refused, unknown session is a 404 like the radio, dele
   assert.equal((await call('/fsapi/GET/netRemote.sys.power', { sid })).status, 404);
 });
 
+test('a multi-read without a session has no leading failed entry, like the radio', async () => {
+  const bare = await call('/fsapi/GET_MULTIPLE', { node: ['netRemote.sys.power', 'netRemote.sys.audio.volume'] });
+  assert.doesNotMatch(bare.body, /FS_PACKET_BAD/);
+  assert.equal((bare.body.match(/<fsapiResponse>/g) ?? []).length, 2);
+  const sid = await open();
+  const withSession = await call('/fsapi/GET_MULTIPLE', { sid, node: ['netRemote.sys.power'] });
+  assert.match(withSession.body, /FS_PACKET_BAD/); // sessions keep the 94i's quirk (Home Assistant's integration is used to it)
+});
+
 test('a read with only the PIN is answered, as the radio does (no session needed)', async () => {
   const r = await call('/fsapi/GET/netRemote.sys.audio.volume');
   assert.equal(r.status, 200);
