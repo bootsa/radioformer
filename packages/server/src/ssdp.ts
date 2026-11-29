@@ -24,6 +24,8 @@ export interface SsdpOptions {
   /** Join the multicast group (off in tests). */
   multicast?: boolean;
   bindAddress?: string;
+  /** The network interface to join the multicast group on and to announce from (when the process has several). */
+  interfaceAddress?: string;
   /** Overrides the local address used in answers (tests). */
   localAddress?: string;
   log?: (msg: string) => void;
@@ -147,7 +149,8 @@ export function startSsdp(opts: SsdpOptions): { close(): Promise<void> } {
   socket.bind(port, opts.bindAddress, () => {
     if (opts.multicast) {
       try {
-        socket.addMembership('239.255.255.250');
+        socket.addMembership('239.255.255.250', opts.interfaceAddress);
+        if (opts.interfaceAddress) socket.setMulticastInterface(opts.interfaceAddress);
       } catch (e) {
         log(`could not join the SSDP multicast group: ${String(e)}`);
       }

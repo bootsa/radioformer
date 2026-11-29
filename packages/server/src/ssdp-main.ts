@@ -2,6 +2,7 @@ import { FSAPI_ST, UPNP_TYPES, rendererUuid, startSsdp, stableUuid } from './ssd
 
 /** Small stand-alone process (run with host networking) that makes the FSAPI face and the renderer face discoverable. */
 const port = Number(process.env['SSDP_FSAPI_PORT'] ?? 8082);
+const iface = process.env['SSDP_INTERFACE'] || undefined;
 const speakerName = process.env['SSDP_SPEAKER_NAME'] ?? process.env['SSDP_NAME'] ?? '';
 const fsapiOnPort80 = process.env['SSDP_FSAPI_ON_PORT_80'] === 'true';
 const upnpPort = Number(process.env['SSDP_UPNP_PORT'] ?? 0);
@@ -17,6 +18,7 @@ const upnpAds = upnpPort
 const s = startSsdp({
   uuid,
   multicast: true,
+  ...(iface ? { interfaceAddress: iface, localAddress: iface } : {}),
   log: (m) => console.log(m),
   advertisements: [
     {
