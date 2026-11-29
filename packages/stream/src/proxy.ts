@@ -1,5 +1,6 @@
 import type { Duplex, Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { HlsAudio, isHlsUrl } from './hls.ts';
 import { IcyRewriter } from './icy.ts';
 import { IcyInjector } from './inject.ts';
 import { getTransformer } from './transformers.ts';
@@ -68,8 +69,41 @@ export function parsePlaylist(text: string, base: string): string | null {
   return null;
 }
 
+/** A live HLS audio stream, served as plain AAC (the radios that cannot play HLS can play that). */
+async function connectHls(req: StreamRequest): Promise<StreamResult> {
+  const source = new HlsAudio(req.url, req.signal ? { signal: req.signal } : {});
+  // wait for the first audio, so a feed that does not work is an error before anything is sent
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('no audio from the HLS stream')), 20_000);
+    timer.unref();
+    source.once('readable', () => resolve());
+    source.once('error', reject);
+    source.once('close', () => reject(new Error('HLS stream closed')));
+  }).catch((err: unknown) => {
+    source.destroy();
+    throw err;
+  });
+  const announce = Boolean(req.titleSource && req.wantMeta);
+  const stages: Duplex[] = announce ? [new IcyInjector({ metaint: INJECT_METAINT, getTitle: req.titleSource! })] : [];
+  return {
+    contentType: 'audio/aac',
+    metaint: announce ? INJECT_METAINT : null,
+    name: '',
+    async pump(out) {
+      try {
+        await pipeline([source, ...stages, out]);
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code !== 'ERR_STREAM_PREMATURE_CLOSE' && code !== 'ECONNRESET' && code !== 'EPIPE') throw err;
+      }
+    },
+    close: () => source.destroy(),
+  };
+}
+
 /** Connects upstream and returns headers for the client plus a `pump` that forwards the audio. */
 export async function connectStream(req: StreamRequest, depth = 0): Promise<StreamResult> {
+  if (isHlsUrl(req.url)) return connectHls(req);
   const up = await openUpstream(req.url, { ...req.open, ...(req.signal ? { signal: req.signal } : {}) });
   if (isPlaylist(req.url, up.headers['content-type'])) {
     if (depth >= 2) {
