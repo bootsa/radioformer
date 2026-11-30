@@ -34,3 +34,10 @@ test('previous and unknown names', () => {
   assert.equal(renderTitle(np, '{track}[ (before: {previous})]'), 'Jane Birkin - Di doo dah (before: Michael Jackson - I can’t help it)');
   assert.equal(renderTitle(np, '{track}{nonsense}'), 'Jane Birkin - Di doo dah');
 });
+
+test('line breaks in the format are kept (one blank line at most), other spacing is tidied', () => {
+  assert.equal(renderTitle(np, 'Show: {programme}\\nTrack: {artist} - {title}'), 'Show: Club Jazzafip\nTrack: Jane Birkin - Di doo dah');
+  assert.equal(renderTitle(np, 'Show: {programme}\\n\\nTrack: {track}'), 'Show: Club Jazzafip\n\nTrack: Jane Birkin - Di doo dah');
+  assert.equal(renderTitle(np, '{artist}\\n\\n\\n\\n{title}'), 'Jane Birkin\n\nDi doo dah');
+  assert.equal(renderTitle(np, '{artist}   -   {title}'), 'Jane Birkin - Di doo dah');
+});

@@ -65,6 +65,15 @@ export function renderTitle(np: NowPlaying, template: string): string {
     return r.missing ? '' : r.out;
   });
   const main = fill(withGroups);
+  // `\n` in the format is a line break; other runs of spaces are squeezed, so titles never contain stray gaps
+  const tidy = (s: string) =>
+    s
+      .replace(/\\n/g, '\n')
+      .split('\n')
+      .map((l) => l.replace(/\s+/g, ' ').trim())
+      .filter((l, i, all) => l !== '' || (i > 0 && i < all.length - 1 && all[i - 1] !== ''))
+      .join('\n')
+      .trim();
   // a missing value outside the optional parts means the format cannot be filled: show the broadcaster's title
-  return main.missing ? np.title : main.out.replace(/\s+/g, ' ').trim() || np.title;
+  return main.missing ? np.title : tidy(main.out) || np.title;
 }
