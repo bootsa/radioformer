@@ -16,6 +16,27 @@ function supported94i(cp: number): boolean {
 
 const SUPPORTED: Record<DisplayProfile, (cp: number) => boolean> = { stream94i: supported94i, none: () => true };
 
+/**
+ * The longest title a display shows; longer ones are cut. The Stream 94i showed 240 characters of a long test title
+ * (about 255 counting the `StreamTitle='` that precedes it), so titles are shortened to fit.
+ */
+export const MAX_TITLE_CHARS: Record<DisplayProfile, number> = { stream94i: 240, none: Infinity };
+
+/** Shortens a title to `max` characters at a word (or line) boundary and marks the cut with "...". */
+export function shortenTitle(text: string, max: number): string {
+  const chars = [...text];
+  if (chars.length <= max) return text;
+  const room = chars.slice(0, max - 3);
+  let cut = room.length;
+  for (let i = room.length - 1; i > room.length / 2; i--) {
+    if (room[i] === ' ' || room[i] === '\n') {
+      cut = i;
+      break;
+    }
+  }
+  return room.slice(0, cut).join('').replace(/[\s,;:.\-]+$/, '') + '...';
+}
+
 /** Look-alikes for common punctuation and symbols. */
 const LOOKALIKE: Record<string, string> = {
   '‘': "'",
@@ -115,5 +136,5 @@ export function toDisplayText(text: string, profile: DisplayProfile = 'stream94i
     else if (ok(cp) && (ch === ' ' || ch === '«' || ch === '»')) out += LOOKALIKE[ch]; // drawn, but plainer is safer in titles
     else out += replacement(ch, ok);
   }
-  return out;
+  return shortenTitle(out, MAX_TITLE_CHARS[profile]);
 }
