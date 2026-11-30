@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { buildFolderTree, folderName, folderParent, isInside, normalizeFolder, topFolder, type FolderNode, type Station } from '@radioformer/core';
+	import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
+	import PencilIcon from '@lucide/svelte/icons/pencil';
+	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { Button } from '#lib/components/ui/button/index.js';
 
 	interface Props {
@@ -15,8 +18,10 @@
 		onmovestations: (ids: number[], folder: string) => void;
 		/** Move or rename a folder: it and everything in it get the new path. */
 		onmovefolder: (from: string, to: string) => void;
+		/** Delete a folder; what is in it moves up into its parent. */
+		ondeletefolder: (path: string) => void;
 	}
-	let { stations, admin, devFolders = [], showDev = false, onedit, ondelete, onmovestations, onmovefolder }: Props = $props();
+	let { stations, admin, devFolders = [], showDev = false, onedit, ondelete, onmovestations, onmovefolder, ondeletefolder }: Props = $props();
 
 	/** Folders made here that nothing is in yet; they are saved once a station is moved into them. */
 	let extra = $state<string[]>([]);
@@ -70,6 +75,17 @@
 		if (!name || name.includes('/')) return;
 		const to = normalizeFolder(folderParent(path) ? `${folderParent(path)}/${name}` : name);
 		if (to && to !== path) onmovefolder(path, to);
+	}
+
+	function removeFolder(n: FolderNode) {
+		if (n.total === 0) {
+			// nothing is saved for an empty folder: it only disappears from this page
+			extra = extra.filter((p) => !isInside(p, n.path));
+			if (!stations.some((s) => isInside(s.collection, n.path))) return;
+		}
+		const where = folderParent(n.path) ? `"${folderParent(n.path)}"` : 'the top level';
+		const what = n.total === 0 ? '' : ` Its ${n.total} ${n.total === 1 ? 'station' : 'stations'} (and any folders inside it) will move up into ${where}; no station is deleted.`;
+		if (window.confirm(`Delete the folder "${n.path}"?${what}`)) ondeletefolder(n.path);
 	}
 
 	function moveSelected(folder: string) {
@@ -186,9 +202,10 @@
 			<span class="cursor-pointer font-medium">{n.name}</span>
 			<span class="text-muted-foreground text-xs">{n.total} {n.total === 1 ? 'station' : 'stations'}{n.folders.length ? `, ${n.folders.length} ${n.folders.length === 1 ? 'folder' : 'folders'}` : ''}</span>
 			{#if admin}
-				<span class="ml-auto flex gap-1">
-					<Button type="button" size="xs" variant="ghost" onclick={(e: MouseEvent) => { e.preventDefault(); newFolder(n.path); }}>+ Folder</Button>
-					<Button type="button" size="xs" variant="ghost" onclick={(e: MouseEvent) => { e.preventDefault(); rename(n.path); }}>Rename</Button>
+				<span class="ml-auto flex gap-1" role="toolbar" aria-label={`Actions for ${n.name}`}>
+					<Button type="button" size="icon-xs" variant="ghost" title="New folder inside" aria-label={`New folder inside ${n.name}`} onclick={(e: MouseEvent) => { e.preventDefault(); newFolder(n.path); }}><FolderPlusIcon /></Button>
+					<Button type="button" size="icon-xs" variant="ghost" title="Rename" aria-label={`Rename ${n.name}`} onclick={(e: MouseEvent) => { e.preventDefault(); rename(n.path); }}><PencilIcon /></Button>
+					<Button type="button" size="icon-xs" variant="ghost" title="Delete the folder (its stations move up one level)" aria-label={`Delete ${n.name}`} onclick={(e: MouseEvent) => { e.preventDefault(); removeFolder(n); }}><Trash2Icon /></Button>
 				</span>
 			{/if}
 		</summary>

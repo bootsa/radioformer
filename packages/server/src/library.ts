@@ -137,6 +137,21 @@ export class SqliteLibrary implements LibraryReader {
     return changed;
   }
 
+  /** Deletes a folder without deleting what is in it: its stations and sub-folders move up into the folder's parent. Returns how many stations changed. */
+  dissolveFolder(path: string): number {
+    const folder = normalizeFolder(path);
+    if (!folder) return 0;
+    const parent = folder.includes('/') ? folder.slice(0, folder.lastIndexOf('/')) : '';
+    const rows = this.#db.prepare('SELECT id, collection FROM station').all() as unknown as { id: number; collection: string }[];
+    const set = this.#db.prepare('UPDATE station SET collection = ? WHERE id = ?');
+    let changed = 0;
+    for (const r of rows) {
+      if (!isInside(r.collection, folder)) continue;
+      changed += Number(set.run(normalizeFolder(parent + r.collection.slice(folder.length)), r.id).changes);
+    }
+    return changed;
+  }
+
   getSetting(key: string): string | null {
     const row = this.#db.prepare('SELECT value FROM setting WHERE key = ?').get(key) as { value: string } | undefined;
     return row?.value ?? null;

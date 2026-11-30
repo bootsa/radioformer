@@ -76,6 +76,7 @@ export const api = {
 	settings: () => request<{ dev: boolean; devFolders: string[] }>('/api/v1/settings'),
 	setSettings: (s: { dev: boolean }) => request<{ dev: boolean; devFolders: string[] }>('/api/v1/settings', { method: 'PUT', body: JSON.stringify(s) }),
 	moveStations: (ids: number[], folder: string) => request<{ changed: number }>('/api/v1/stations/move', post({ ids, folder })),
+	deleteFolder: (path: string) => request<{ changed: number }>('/api/v1/folders/delete', post({ path })),
 	moveFolder: (from: string, to: string) => request<{ changed: number }>('/api/v1/folders/move', post({ from, to })),
 	directorySearch: (q: string) => request<DirectoryStation[]>(`/api/v1/directory/search?q=${encodeURIComponent(q)}`),
 	nowPlaying: (stationId: number) => request<NowPlaying>(`/api/v1/stations/${stationId}/now-playing`)

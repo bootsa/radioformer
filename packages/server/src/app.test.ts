@@ -278,6 +278,15 @@ test('folders: stations and whole folders are moved, nesting is allowed, and dev
     const folder = await app.inject({ method: 'POST', url: '/api/v1/folders/move', headers: auth, payload: { from: 'UK', to: 'World/Europe/UK' } });
     assert.equal(folder.json().changed, 1); // only A is under UK now (B went to World/Europe)
     assert.equal(library.getStation(a.id)?.collection, 'World/Europe/UK/BBC');
+    const del = await app.inject({ method: 'POST', url: '/api/v1/folders/delete', headers: auth, payload: { path: 'World/Europe/UK' } });
+    assert.equal(del.json().changed, 1); // its stations move up into World/Europe, sub-folders with them
+    assert.equal(library.getStation(a.id)?.collection, 'World/Europe/BBC');
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/folders/delete', headers: auth, payload: { path: ' / ' } })).statusCode, 400);
+    const top = await app.inject({ method: 'POST', url: '/api/v1/folders/delete', headers: auth, payload: { path: 'World' } });
+    assert.equal(top.json().changed, 3);
+    assert.equal(library.getStation(c.id)?.collection, 'Europe');
+    assert.equal(library.getStation(a.id)?.collection, 'Europe/BBC');
+    await app.inject({ method: 'POST', url: '/api/v1/folders/move', headers: auth, payload: { from: 'Europe', to: 'World/Europe' } });
     const loop = await app.inject({ method: 'POST', url: '/api/v1/folders/move', headers: auth, payload: { from: 'World', to: 'World/Europe/Inner' } });
     assert.equal(loop.statusCode, 400);
     // the radio: TESTS only in developer mode

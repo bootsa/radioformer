@@ -103,6 +103,16 @@
 		}
 	}
 
+	async function deleteFolder(path: string) {
+		try {
+			const { changed } = await api.deleteFolder(path);
+			toast.success(`Folder "${path}" deleted (${changed} ${changed === 1 ? 'station' : 'stations'} moved up)`);
+			await load();
+		} catch (e) {
+			toast.error(message(e));
+		}
+	}
+
 	/** Developer mode is a setting kept on the server (it also decides what the radio shows); a ?dev in the address shows the dev folders here only. */
 	let dev = $state(false);
 	let devFolders = $state<string[]>([]);
@@ -238,5 +248,5 @@
 {#if stations === null}
 	<Skeleton class="h-32 w-full" />
 {:else}
-	<StationTree {stations} admin={session.admin} {devFolders} showDev={dev || devFromAddress} onedit={edit} ondelete={remove} onmovestations={moveStations} onmovefolder={moveFolder} />
+	<StationTree {stations} admin={session.admin} {devFolders} showDev={dev || devFromAddress} onedit={edit} ondelete={remove} onmovestations={moveStations} onmovefolder={moveFolder} ondeletefolder={deleteFolder} />
 {/if}

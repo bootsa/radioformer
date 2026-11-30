@@ -269,6 +269,13 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
     if (to !== from && isInside(to, from)) return reply.code(400).send({ error: 'a folder cannot be moved into itself' });
     return { changed: library.moveFolder(from, to) };
   });
+  app.post('/api/v1/folders/delete', async (req, reply) => {
+    const denied = requireAdmin(req);
+    if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
+    const body = z.object({ path: z.string().max(100) }).safeParse(req.body);
+    if (!body.success || !normalizeFolder(body.data.path)) return reply.code(400).send({ error: 'name the folder to delete' });
+    return { changed: library.dissolveFolder(body.data.path) };
+  });
   app.post('/api/v1/stations', async (req, reply) => {
     const denied = requireAdmin(req);
     if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });

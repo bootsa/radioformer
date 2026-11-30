@@ -19,6 +19,10 @@
 	function moveStations(ids: number[], folder: string) {
 		stations = stations.map((x) => (ids.includes(x.id) ? { ...x, collection: normalizeFolder(folder) } : x));
 	}
+	function deleteFolder(path: string) {
+		const parent = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+		stations = stations.map((x) => (isInside(x.collection, path) ? { ...x, collection: normalizeFolder(parent + x.collection.slice(path.length)) } : x));
+	}
 	function moveFolder(from: string, to: string) {
 		stations = stations.map((x) => (isInside(x.collection, from) ? { ...x, collection: movedFolderPath(x.collection, from, to) } : x));
 	}
@@ -26,12 +30,12 @@
 
 <Hst.Story title="Station tree" group="app">
 	<Hst.Variant title="Signed in: folders in folders, drag and drop, multi-select">
-		<StationTree {stations} admin={true} devFolders={['TESTS']} showDev={false} onedit={log('edit')} ondelete={log('delete')} onmovestations={moveStations} onmovefolder={moveFolder} />
+		<StationTree {stations} admin={true} devFolders={['TESTS']} showDev={false} onedit={log('edit')} ondelete={log('delete')} onmovestations={moveStations} onmovefolder={moveFolder} ondeletefolder={deleteFolder} />
 	</Hst.Variant>
 	<Hst.Variant title="Developer mode: the TESTS folder is shown">
-		<StationTree {stations} admin={true} devFolders={['TESTS']} showDev={true} onedit={log('edit')} ondelete={log('delete')} onmovestations={moveStations} onmovefolder={moveFolder} />
+		<StationTree {stations} admin={true} devFolders={['TESTS']} showDev={true} onedit={log('edit')} ondelete={log('delete')} onmovestations={moveStations} onmovefolder={moveFolder} ondeletefolder={deleteFolder} />
 	</Hst.Variant>
 	<Hst.Variant title="Not signed in: read only">
-		<StationTree {stations} admin={false} devFolders={['TESTS']} showDev={false} onedit={log('edit')} ondelete={log('delete')} onmovestations={moveStations} onmovefolder={moveFolder} />
+		<StationTree {stations} admin={false} devFolders={['TESTS']} showDev={false} onedit={log('edit')} ondelete={log('delete')} onmovestations={moveStations} onmovefolder={moveFolder} ondeletefolder={deleteFolder} />
 	</Hst.Variant>
 </Hst.Story>
