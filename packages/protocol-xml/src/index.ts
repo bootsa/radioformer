@@ -1,4 +1,4 @@
-import { folderParent, isInside, normalizeFolder, topFolder, type LibraryReader, type Station } from '@radioformer/core';
+import { countryName, facets, folderParent, isInside, languageName, normalizeFolder, topFolder, type LibraryReader, type Station } from '@radioformer/core';
 import { renderList, xmlText, type Item } from './xml.ts';
 
 export { renderList, xmlText } from './xml.ts';
@@ -87,6 +87,34 @@ export function handleXml(path: string, query: URLSearchParams, ctx: XmlContext)
   const listUrl = (cat: string) => (cat === '' ? treeTop : `/list?tid=1&cat=${encodeURIComponent(cat)}`);
   const back = (cat: string) => (cat === '' ? (dev ? '/?go=initial' : null) : isDevFolder(cat) && folderParent(cat) === '' ? '/?go=initial' : listUrl(folderParent(cat)));
 
+  /** "Browse": the stations by language, country, tag or location. Dev folders are left out unless developer mode is on. */
+  const BROWSE = [
+    ['language', 'By language'],
+    ['country', 'By country'],
+    ['tag', 'By tag'],
+    ['location', 'By location'],
+  ] as const;
+  const browsable = (): Station[] => ctx.library.listStations().filter((s) => dev || !isDevFolder(normalizeFolder(s.collection)));
+  const browseUrl = (by: string, value?: string) => `/list?tid=1&browse=${by}${value === undefined ? '' : `&value=${encodeURIComponent(value)}`}`;
+  const browse = (by: string, value: string | null): XmlResponse => {
+    if (by === 'index') return ok(renderList([previous(ctx, treeTop), ...BROWSE.map(([k, title]) => dir(ctx, title, browseUrl(k)))]));
+    const kind = BROWSE.find(([k]) => k === by);
+    if (!kind) return ok(renderList([previous(ctx, treeTop)]));
+    const all = browsable();
+    if (value === null) {
+      const f = facets(all);
+      const values: [string, number][] = { language: f.languages, country: f.countries, tag: f.tags, location: f.locations }[kind[0]];
+      const name = (v: string) => (kind[0] === 'language' ? languageName(v) : kind[0] === 'country' ? countryName(v) : v);
+      const dirs = values.map(([v, n]) => ({ v, title: `${name(v)} (${n})` })).sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
+      const { shown, total } = paged(dirs.map((d) => dir(ctx, d.title, browseUrl(by, d.v))), query);
+      return ok(renderList([previous(ctx, browseUrl('index')), ...shown], total));
+    }
+    const match = (s: Station) => (kind[0] === 'tag' ? s.tags.includes(value) : s[kind[0]] === value);
+    const { shown, total } = paged(all.filter(match).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true })).map((s) => stationItem(ctx, s, false)), query);
+    return ok(renderList([previous(ctx, browseUrl(by)), ...shown], total));
+  };
+  if (path === '/list' && query.get('browse')) return browse(query.get('browse')!, query.get('value'));
+
   const searchType = query.get('sSearchtype');
   const search = query.get('Search');
   if ((searchType === '3' || searchType === '5') && search) {
@@ -108,9 +136,10 @@ export function handleXml(path: string, query: URLSearchParams, ctx: XmlContext)
       const rest = cat === '' ? c : c.slice(cat.length + 1);
       children.add(cat === '' ? rest.split('/')[0]! : `${cat}/${rest.split('/')[0]!}`);
     }
+    const browseDir = cat === '' && ctx.library.listStations().length > 0 ? [dir(ctx, 'Browse', browseUrl('index'))] : [];
     const dirs = [...children].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true })).map((c) => dir(ctx, c.slice(c.lastIndexOf('/') + 1), listUrl(c)));
     const own = ctx.library.listStations(cat).filter((s) => normalizeFolder(s.collection) === cat).map((s) => stationItem(ctx, s, false));
-    const { shown, total } = paged([...dirs, ...own], query);
+    const { shown, total } = paged([...browseDir, ...dirs, ...own], query);
     const target = withBack ? back(cat) : null;
     return ok(renderList([...(target ? [previous(ctx, target)] : []), ...shown], total));
   };

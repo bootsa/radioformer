@@ -16,6 +16,7 @@ interface Row {
   metadata_source: string;
   title_template: string;
   directory_id: string;
+  location: string;
 }
 
 const toStation = (r: Row): Station =>
@@ -34,6 +35,7 @@ const toStation = (r: Row): Station =>
     metadataSource: r.metadata_source,
     titleTemplate: r.title_template,
     directoryId: r.directory_id,
+    location: r.location,
   });
 
 export type NewStation = Omit<Station, 'id'>;
@@ -98,19 +100,19 @@ export class SqliteLibrary implements LibraryReader {
   createStation(s: NewStation): Station {
     const res = this.#db
       .prepare(
-        `INSERT INTO station (name, stream_url, logo_id, description, country, language, tags, transformer, proxy_mode, collection, metadata_source, title_template, directory_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO station (name, stream_url, logo_id, description, country, language, tags, transformer, proxy_mode, collection, metadata_source, title_template, directory_id, location)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(s.name, s.streamUrl, s.logoId, s.description, s.country, s.language, JSON.stringify(s.tags), s.transformer, s.proxyMode, normalizeFolder(s.collection), s.metadataSource, s.titleTemplate, s.directoryId);
+      .run(s.name, s.streamUrl, s.logoId, s.description, s.country, s.language, JSON.stringify(s.tags), s.transformer, s.proxyMode, normalizeFolder(s.collection), s.metadataSource, s.titleTemplate, s.directoryId, s.location);
     return this.getStation(Number(res.lastInsertRowid))!;
   }
 
   updateStation(id: number, s: NewStation): Station | null {
     const res = this.#db
       .prepare(
-        `UPDATE station SET name=?, stream_url=?, logo_id=?, description=?, country=?, language=?, tags=?, transformer=?, proxy_mode=?, collection=?, metadata_source=?, title_template=?, directory_id=? WHERE id=?`,
+        `UPDATE station SET name=?, stream_url=?, logo_id=?, description=?, country=?, language=?, tags=?, transformer=?, proxy_mode=?, collection=?, metadata_source=?, title_template=?, directory_id=?, location=? WHERE id=?`,
       )
-      .run(s.name, s.streamUrl, s.logoId, s.description, s.country, s.language, JSON.stringify(s.tags), s.transformer, s.proxyMode, normalizeFolder(s.collection), s.metadataSource, s.titleTemplate, s.directoryId, id);
+      .run(s.name, s.streamUrl, s.logoId, s.description, s.country, s.language, JSON.stringify(s.tags), s.transformer, s.proxyMode, normalizeFolder(s.collection), s.metadataSource, s.titleTemplate, s.directoryId, s.location, id);
     return res.changes > 0 ? this.getStation(id) : null;
   }
 

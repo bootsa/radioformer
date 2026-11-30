@@ -40,6 +40,7 @@ export function convertRadioApi(entries: unknown): ImportResult {
       metadataSource: '',
       titleTemplate: '',
       directoryId: '',
+      location: '',
     });
   }
   return result;

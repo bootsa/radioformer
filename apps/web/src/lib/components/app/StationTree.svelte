@@ -12,6 +12,8 @@
 		/** Top-level folders that exist for development; shown only when `showDev` is on. */
 		devFolders?: string[];
 		showDev?: boolean;
+		/** A filter is on: only matching stations are passed in, so every folder with a match is shown open. */
+		filtering?: boolean;
 		onedit: (s: Station) => void;
 		ondelete: (s: Station) => void;
 		/** Put the stations in a folder (empty for the top, no folder). */
@@ -21,7 +23,7 @@
 		/** Delete a folder; what is in it moves up into its parent. */
 		ondeletefolder: (path: string) => void;
 	}
-	let { stations, admin, devFolders = [], showDev = false, onedit, ondelete, onmovestations, onmovefolder, ondeletefolder }: Props = $props();
+	let { stations, admin, devFolders = [], showDev = false, filtering = false, onedit, ondelete, onmovestations, onmovefolder, ondeletefolder }: Props = $props();
 
 	/** Folders made here that nothing is in yet; they are saved once a station is moved into them. */
 	let extra = $state<string[]>([]);
@@ -36,7 +38,7 @@
 	const TOP = '__top__';
 
 	const hidden = (path: string) => !showDev && devFolders.includes(topFolder(path));
-	const tree = $derived(buildFolderTree(stations, extra, hidden));
+	const tree = $derived(buildFolderTree(stations, filtering ? [] : extra, hidden));
 
 	/** Every folder, for the move lists: path and depth. */
 	const flat = $derived.by(() => {
@@ -181,7 +183,10 @@
 {#snippet folder(n: FolderNode)}
 	<details
 		class={`rounded-md border ${over === n.path ? 'border-primary bg-muted/50' : ''}`}
-		bind:open={open[n.path]}
+		open={filtering ? true : open[n.path]}
+		ontoggle={(e) => {
+			if (!filtering) open[n.path] = (e.currentTarget as HTMLDetailsElement).open;
+		}}
 		ondragover={(e) => dragOver(e, n.path)}
 		ondragleave={() => {
 			if (over === n.path) over = null;

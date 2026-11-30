@@ -11,6 +11,8 @@ export const Station = z.object({
   logoId: z.number().int().positive().nullable().default(null),
   description: z.string().max(1000).default(''),
   country: z.string().max(2).default(''),
+  /** Where the station is, in words (a city or region, "United Kingdom > England"). */
+  location: z.string().max(100).default(''),
   language: z.string().max(40).default(''),
   tags: z.array(z.string().max(40)).default([]),
   transformer: z.string().max(40).default('none'),

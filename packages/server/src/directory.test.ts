@@ -4,7 +4,7 @@ import { parseDirectoryList, searchDirectory } from './directory.ts';
 
 const xml = `<ListOfItems><ItemCount>3</ItemCount>
 <Item><ItemType>Previous</ItemType></Item>
-<Item><ItemType>Station</ItemType><StationId>4779848458711058</StationId><StationName>FIP Jazz &amp; more</StationName><StationFormat>Jazz</StationFormat><StationLocation>France &gt; Paris</StationLocation><Logo>http://assets.wifiradiofrontier.com/x.png</Logo></Item>
+<Item><ItemType>Station</ItemType><StationId>4779848458711058</StationId><StationName>FIP Jazz &amp; more</StationName><StationFormat>Jazz</StationFormat><StationLocation>France &amp;gt; Paris</StationLocation><Logo>http://assets.wifiradiofrontier.com/x.png</Logo></Item>
 <Item><ItemType>Station</ItemType><StationId>12</StationId><StationName>Not a directory id</StationName></Item>
 </ListOfItems>`;
 

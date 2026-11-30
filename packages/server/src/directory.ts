@@ -8,14 +8,24 @@ export interface DirectoryStation {
   logo: string;
 }
 
-const text = (block: string, tag: string) =>
-  (new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(block)?.[1] ?? '')
+const unescape = (s: string) =>
+  s
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, '&')
-    .trim();
+    .replace(/&amp;/g, '&');
+
+/** The directory escapes its text twice ("France &amp;gt; Paris"), so it is unescaped until nothing changes. */
+const text = (block: string, tag: string): string => {
+  let t = (new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(block)?.[1] ?? '').trim();
+  for (let i = 0; i < 3; i++) {
+    const next = unescape(t);
+    if (next === t) break;
+    t = next;
+  }
+  return t.trim();
+};
 
 /** Stations in a list the radio's original directory sent back. */
 export function parseDirectoryList(xml: string): DirectoryStation[] {

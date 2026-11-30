@@ -58,6 +58,9 @@ const MIGRATIONS: string[] = [
   `
   CREATE TABLE setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `,
+  `
+  ALTER TABLE station ADD COLUMN location TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 export function openDb(file: string): DatabaseSync {

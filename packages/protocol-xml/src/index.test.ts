@@ -116,12 +116,12 @@ test('an unknown station id gives a polite list, not an error status', () => {
 });
 
 test('long lists are paged to protect the radio', () => {
-  const many: Station[] = Array.from({ length: 450 }, (_, i) => Station.parse({ id: 2000 + i, name: `S${String(i).padStart(3, '0')}`, streamUrl: 'http://x/y' }));
-  const big: XmlContext = { ...ctx, library: { ...library, listStations: () => many, listCollections: () => [] } };
-  const first = handleXml('/list', q('tid=1&startItems=1&endItems=500'), big)!;
+  const many: Station[] = Array.from({ length: 450 }, (_, i) => Station.parse({ id: 2000 + i, name: `S${String(i).padStart(3, '0')}`, streamUrl: 'http://x/y', collection: 'Big' }));
+  const big: XmlContext = { ...ctx, library: { ...library, listStations: () => many, listCollections: () => ['Big'] } };
+  const first = handleXml('/list', q('tid=1&cat=Big&startItems=1&endItems=500'), big)!;
   assert.equal((first.body.match(/<ItemType>Station<\/ItemType>/g) ?? []).length, 200);
   assert.match(first.body, /<ItemCount>450<\/ItemCount>/);
-  const third = handleXml('/list', q('tid=1&startItems=401&endItems=500'), big)!;
+  const third = handleXml('/list', q('tid=1&cat=Big&startItems=401&endItems=500'), big)!;
   assert.equal((third.body.match(/<ItemType>Station<\/ItemType>/g) ?? []).length, 50);
 });
 
@@ -136,4 +136,40 @@ test('a station with a directory id is shown, and found, under that id', () => {
   const detail = handleXml('/setupapp/Roberts/asp/BrowseXML/Search.asp', q('sSearchtype=3&Search=4779848458711058&mac=e011516159f8bb18bfdaae427f54ac93'), ctx)!.body;
   assert.match(detail, /FIP Jazz/);
   assert.match(detail, /<StationId>4779848458711058<\/StationId>/);
+});
+
+test('Browse: the stations by language, country, tag and location, with names for the codes', () => {
+  const many: Station[] = [
+    Station.parse({ id: 1, name: 'Rádio Comercial', streamUrl: 'http://x/1', language: 'pt', country: 'PT', tags: ['pop'], location: 'Portugal > Lisboa' }),
+    Station.parse({ id: 2, name: 'M80', streamUrl: 'http://x/2', language: 'pt', country: 'PT', tags: ['pop', 'oldies'] }),
+    Station.parse({ id: 3, name: 'BBC Radio 6 Music', streamUrl: 'http://x/3', language: 'en', country: 'GB', tags: ['alt'], collection: 'UK/BBC' }),
+    Station.parse({ id: 4, name: 'Secret test', streamUrl: 'http://x/4', language: 'xx', collection: 'TESTS' }),
+  ];
+  const lib: LibraryReader = {
+    listStations: (c) => many.filter((s) => c === undefined || s.collection === c),
+    getStation: (id) => many.find((s) => s.id === id) ?? null,
+    getStationByDirectoryId: () => null,
+    listCollections: () => ['UK', 'UK/BBC', 'TESTS'],
+  };
+  const c: XmlContext = { ...ctx, library: lib, devFolders: ['TESTS'] };
+  const top = handleXml('/', q('go=initial&mac=aa'), c)!.body;
+  assert.match(top, /<Title>Browse<\/Title>/);
+  const index = handleXml('/list', q('tid=1&browse=index'), c)!.body;
+  for (const t of ['By language', 'By country', 'By tag', 'By location']) assert.match(index, new RegExp(`<Title>${t}</Title>`));
+  const langs = handleXml('/list', q('tid=1&browse=language'), c)!.body;
+  assert.match(langs, /<Title>English \(1\)<\/Title>/);
+  assert.match(langs, /<Title>Portuguese \(2\)<\/Title>/);
+  assert.doesNotMatch(langs, /xx/); // the dev folder's station is not offered
+  const countries = handleXml('/list', q('tid=1&browse=country'), c)!.body;
+  assert.match(countries, /<Title>Portugal \(2\)<\/Title>/);
+  assert.match(countries, /<Title>United Kingdom \(1\)<\/Title>/);
+  const pop = handleXml('/list', q('tid=1&browse=tag&value=pop'), c)!.body;
+  assert.match(pop, /<StationName>M80<\/StationName>/);
+  assert.match(pop, /<StationName>Rádio Comercial<\/StationName>/);
+  assert.doesNotMatch(pop, /BBC/);
+  assert.match(pop, /<UrlPrevious>[^<]*browse=tag<\/UrlPrevious>/);
+  const where = handleXml('/list', q('tid=1&browse=location&value=Portugal%20%3E%20Lisboa'), c)!.body;
+  assert.match(where, /Rádio Comercial/);
+  const withDev = handleXml('/list', q('tid=1&browse=language&dev=true'), c)!.body;
+  assert.match(withDev, /xx \(1\)/);
 });

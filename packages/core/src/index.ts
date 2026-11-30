@@ -6,3 +6,4 @@ export * from './radio.ts';
 export * from './display.ts';
 export * from './script.ts';
 export * from './folders.ts';
+export * from './filter.ts';

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { normalizeFolder, type NowPlaying, type RadioInfo, type Station } from '@radioformer/core';
+	import { isFiltering, matchesFilter, NO_FILTER, normalizeFolder, type NowPlaying, type RadioInfo, type Station } from '@radioformer/core';
 	import { toast } from 'svelte-sonner';
 	import { api, ApiError, type DirectoryStation } from '#lib/api.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -7,6 +7,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import StationFilters from '#lib/components/app/StationFilters.svelte';
 	import StationTree from '#lib/components/app/StationTree.svelte';
 	import TitleFormatEditor from '#lib/components/app/TitleFormatEditor.svelte';
 	import { session } from '#lib/stores/session.svelte.js';
@@ -28,11 +29,15 @@
 		collection: '',
 		metadataSource: '',
 		titleTemplate: '',
-		directoryId: ''
+		directoryId: '',
+		location: ''
 	});
 	const toDraft = (s: Station): Draft => ({ ...s, tagsText: s.tags.join(', ') });
 
 	let stations = $state<Station[] | null>(null);
+	let filter = $state({ ...NO_FILTER });
+	const filtering = $derived(isFiltering(filter));
+	const shown = $derived(!stations ? [] : filtering ? stations.filter((s) => matchesFilter(s, filter)) : stations);
 	let draft = $state<Draft | null>(null);
 	let busy = $state(false);
 	let matches = $state<DirectoryStation[] | null>(null);
@@ -159,6 +164,15 @@
 		}
 	}
 
+	/** Take a station of the original directory as this station's counterpart: its id, and its place and genres where ours are empty. */
+	function useMatch(m: DirectoryStation) {
+		if (!draft) return;
+		draft.directoryId = m.id;
+		if (!draft.location) draft.location = m.location.slice(0, 100);
+		if (!draft.tagsText.trim() && m.format) draft.tagsText = m.format.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean).join(', ');
+		matches = null;
+	}
+
 	const taken = (id: string) => stations?.find((s) => s.directoryId === id && s.id !== draft?.id);
 </script>
 
@@ -191,7 +205,8 @@
 				<div><Label for="url">Stream address</Label><Input id="url" required type="url" bind:value={draft.streamUrl} /></div>
 				<div><Label for="collection">Folder on the radio</Label><Input id="collection" bind:value={draft.collection} /></div>
 				<div><Label for="description">Description</Label><Input id="description" bind:value={draft.description} /></div>
-				<div><Label for="country">Country (2 letters)</Label><Input id="country" maxlength={2} bind:value={draft.country} /></div>
+				<div><Label for="country">Country (2 letters, e.g. GB)</Label><Input id="country" maxlength={2} bind:value={draft.country} /></div>
+				<div><Label for="location">Location</Label><Input id="location" placeholder="United Kingdom > England" bind:value={draft.location} /></div>
 				<div><Label for="language">Language</Label><Input id="language" bind:value={draft.language} /></div>
 				<div class="sm:col-span-2"><Label for="tags">Tags (comma separated)</Label><Input id="tags" bind:value={draft.tagsText} /></div>
 				<div>
@@ -229,7 +244,7 @@
 									{#if taken(m.id)}
 										<span class="text-xs text-muted-foreground">used by {taken(m.id)?.name}</span>
 									{:else if draft}
-										<Button type="button" size="sm" variant="outline" onclick={() => { if (draft) draft.directoryId = m.id; matches = null; }}>Use</Button>
+										<Button type="button" size="sm" variant="outline" onclick={() => useMatch(m)}>Use</Button>
 									{/if}
 								</li>
 							{/each}
@@ -248,5 +263,9 @@
 {#if stations === null}
 	<Skeleton class="h-32 w-full" />
 {:else}
-	<StationTree {stations} admin={session.admin} {devFolders} showDev={dev || devFromAddress} onedit={edit} ondelete={remove} onmovestations={moveStations} onmovefolder={moveFolder} ondeletefolder={deleteFolder} />
+	<StationFilters {stations} bind:filter matching={shown.length} />
+	{#if filtering && shown.length === 0}
+		<p class="text-muted-foreground mb-3 text-sm">No station matches this filter.</p>
+	{/if}
+	<StationTree stations={shown} {filtering} admin={session.admin} {devFolders} showDev={dev || devFromAddress} onedit={edit} ondelete={remove} onmovestations={moveStations} onmovefolder={moveFolder} ondeletefolder={deleteFolder} />
 {/if}
