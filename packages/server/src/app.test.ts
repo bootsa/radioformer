@@ -348,3 +348,21 @@ test('a device id made only of zeros is not registered as a radio', async () => 
     await app.close();
   }
 });
+
+test('radio models can be imported from the page, listed and removed', async () => {
+  const { app } = await setup();
+  const model = { id: 'my-radio', name: 'My Radio', match: 'my radio', display: { base: 'none', replace: { '~': '-' } } };
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/models/import', payload: { profile: model } })).statusCode, 401);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/models/import', headers: auth, payload: { profile: { id: 'Bad' } } })).statusCode, 400);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/models/import', headers: auth, payload: {} })).statusCode, 400);
+  const ok = await app.inject({ method: 'POST', url: '/api/v1/models/import', headers: auth, payload: { profile: model } });
+  assert.deepEqual(ok.json().added, ['my-radio']);
+  const list = (await app.inject('/api/v1/models')).json();
+  assert.deepEqual([list.builtin.map((m: { id: string }) => m.id), list.imported.map((m: { id: string }) => m.id)], [['roberts-stream-94i'], ['my-radio']]);
+  // a private address is not fetched
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/models/import', headers: auth, payload: { url: 'http://127.0.0.1/model.json' } })).statusCode, 400);
+  assert.equal((await app.inject({ method: 'DELETE', url: '/api/v1/models/nope', headers: auth })).statusCode, 404);
+  assert.equal((await app.inject({ method: 'DELETE', url: '/api/v1/models/my-radio', headers: auth })).statusCode, 200);
+  assert.deepEqual((await app.inject('/api/v1/models')).json().imported, []);
+  await app.close();
+});

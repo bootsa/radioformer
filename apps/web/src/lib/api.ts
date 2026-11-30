@@ -21,6 +21,19 @@ export interface Settings {
 	serverName: string;
 }
 
+/** A radio model file (see docs/MODELS.md). */
+export interface ModelInfo {
+	id: string;
+	name: string;
+	match: string;
+	notes: string;
+	display: { base: string; allow: string[]; deny: string[]; replace: Record<string, string>; maxChars?: number; maxBytes?: number; textWidthEm: number; maxLines: number };
+}
+export interface ModelList {
+	builtin: ModelInfo[];
+	imported: ModelInfo[];
+}
+
 export class ApiError extends Error {
 	status: number;
 	constructor(message: string, status: number) {
@@ -86,6 +99,9 @@ export const api = {
 	deleteStation: (id: number) => request<void>(`/api/v1/stations/${id}`, { method: 'DELETE' }),
 	setStationLogo: (id: number, url: string) => request<{ logoId: number }>(`/api/v1/stations/${id}/logo`, post({ url })),
 	settings: () => request<Settings>('/api/v1/settings'),
+	models: () => request<ModelList>('/api/v1/models'),
+	importModel: (b: { url: string } | { profile: unknown }) => request<ModelList & { added: string[] }>('/api/v1/models/import', { method: 'POST', body: JSON.stringify(b) }),
+	deleteModel: (id: string) => request<ModelList>(`/api/v1/models/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 	setSettings: (s: { dev?: boolean; deviceName?: string; serverName?: string }) => request<Settings>('/api/v1/settings', { method: 'PUT', body: JSON.stringify(s) }),
 	/** Adds and removes values of one list (countries, languages, locations, tags, groups) on several stations, or replaces it with `set`. */
 	bulkEdit: (ids: number[], field: ListField, edit: { add?: string[]; remove?: string[]; set?: string[] }) => request<{ changed: number }>('/api/v1/stations/bulk', post({ ids, field, ...edit })),

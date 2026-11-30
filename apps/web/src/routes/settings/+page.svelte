@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { hostnameFor } from '@radioformer/core';
 	import { toast } from 'svelte-sonner';
-	import { api, ApiError, type Settings } from '#lib/api.js';
+	import { api, ApiError, type ModelList, type Settings } from '#lib/api.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -13,6 +13,8 @@
 	let name = $state('');
 	let host = $state('');
 	let busy = $state(false);
+	let models = $state<ModelList | null>(null);
+	let modelUrl = $state('');
 
 	const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong');
 
@@ -23,6 +25,44 @@
 			host = s.serverName;
 		}).catch((e: unknown) => toast.error(message(e)));
 	});
+
+	$effect(() => {
+		api.models().then((m) => (models = m)).catch((e: unknown) => toast.error(message(e)));
+	});
+
+	async function importModel(body: { url: string } | { profile: unknown }) {
+		busy = true;
+		try {
+			const r = await api.importModel(body);
+			models = r;
+			modelUrl = '';
+			toast.success(`Imported: ${r.added.join(', ')}`);
+		} catch (err) {
+			toast.error(message(err));
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function modelFile(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file) return;
+		try {
+			await importModel({ profile: JSON.parse(await file.text()) });
+		} catch {
+			toast.error('That file is not valid JSON');
+		}
+	}
+
+	async function removeModel(id: string) {
+		try {
+			models = await api.deleteModel(id);
+		} catch (err) {
+			toast.error(message(err));
+		}
+	}
 
 	async function saveName(e: SubmitEvent) {
 		e.preventDefault();
@@ -107,6 +147,39 @@
 				{#if settings.serverName && hostnameFor(settings.serverName)}
 					<p class="mt-2 text-sm">Reachable as <code>http://{hostnameFor(settings.serverName)}.local/</code></p>
 				{/if}
+			</Card.Content>
+		</Card.Root>
+
+		<Card.Root>
+			<Card.Header>
+				<Card.Title>Radio models</Card.Title>
+				<Card.Description>What is special about a kind of radio: which characters its display draws and how much of a title it shows. A radio gets the model whose pattern matches its name. Import a model file (JSON) from your computer or from a web address.</Card.Description>
+			</Card.Header>
+			<Card.Content>
+				{#if models}
+					<ul class="mb-3 flex flex-col gap-1 text-sm">
+						{#each models.imported as m (m.id)}
+							<li class="flex items-center justify-between gap-2">
+								<span>{m.name} <span class="text-muted-foreground">(matches "{m.match}")</span></span>
+								<Button variant="outline" size="sm" disabled={!session.admin} onclick={() => removeModel(m.id)}>Remove</Button>
+							</li>
+						{/each}
+						{#each models.builtin as m (m.id)}
+							<li>{m.name} <span class="text-muted-foreground">(built in, matches "{m.match}")</span></li>
+						{/each}
+					</ul>
+				{/if}
+				<div class="flex flex-wrap items-end gap-2">
+					<div class="min-w-48 flex-1">
+						<Label for="model-url">From a web address</Label>
+						<Input id="model-url" type="url" placeholder="https://example.org/my-radio.json" disabled={!session.admin} bind:value={modelUrl} />
+					</div>
+					<Button disabled={!session.admin || busy || !modelUrl.trim()} onclick={() => importModel({ url: modelUrl.trim() })}>Import</Button>
+				</div>
+				<div class="mt-3">
+					<Label for="model-file">Or from a file</Label>
+					<Input id="model-file" type="file" accept=".json,application/json" disabled={!session.admin || busy} onchange={modelFile} />
+				</div>
 			</Card.Content>
 		</Card.Root>
 

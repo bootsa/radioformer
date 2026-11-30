@@ -20,6 +20,7 @@ import { startUpnpFace } from './upnp/server.ts';
 import { rendererUuid } from './ssdp.ts';
 import { registerRadioRoutes } from './radio-routes.ts';
 import { RadioManager } from './radios.ts';
+import { ModelStore, fetchModelFile } from './models.ts';
 
 export const VERSION = '0.1.0';
 
@@ -36,6 +37,7 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
   const app = Fastify({ logger: config.LOG_LEVEL === 'silent' ? false : { level: config.LOG_LEVEL } });
   let active = 0;
 
+  const models = new ModelStore(library);
   const devFolders = (config.DEV_FOLDERS ?? 'TESTS').split(',').map((c) => c.trim()).filter(Boolean);
   const sourceKnown = (source: string): boolean => SCRIPT_SOURCE.test(source) || metadata.knows(source);
   const proxyThis = (s: Station): boolean => s.proxyMode === 'proxy' || (s.proxyMode === 'auto' && (s.transformer !== 'none' || s.metadataSource !== ''));
@@ -132,7 +134,7 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
         wantMeta,
         signal: ac.signal,
         // the test and script feeds exist to see what the display does with raw text, so they are not cleaned
-        ...(station.metadataSource.startsWith('test:') || script ? {} : { cleanTitle: (t: string) => toDisplayText(t, config.DISPLAY_PROFILE ?? 'stream94i') }),
+        ...(station.metadataSource.startsWith('test:') || script ? {} : { cleanTitle: (t: string) => toDisplayText(t, models.rulesForIp(req.ip) ?? config.DISPLAY_PROFILE ?? 'stream94i') }),
         ...(script ? { titleSource: () => scriptPage(station.titleTemplate, Date.now() / 1000, Number(script[1])) } : {}),
         ...(lease ? { titleSource: () => { const np = lease.current(); return np ? renderTitle(np, station.titleTemplate) : ''; } } : {}),
       });
@@ -257,6 +259,25 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
     if (body.data.deviceName !== undefined) library.setSetting('deviceName', body.data.deviceName);
     if (body.data.serverName !== undefined) library.setSetting('serverName', body.data.serverName);
     return settings();
+  });
+  // ---- radio models (what is special about each kind of radio) ----
+  app.get('/api/v1/models', async () => models.list());
+  app.post('/api/v1/models/import', async (req, reply) => {
+    const denied = requireAdmin(req);
+    if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
+    const body = z.object({ url: z.url({ protocol: /^https?$/ }).optional(), profile: z.unknown().optional() }).safeParse(req.body);
+    if (!body.success || (body.data.url === undefined) === (body.data.profile === undefined)) return reply.code(400).send({ error: 'send either a url or the contents of a model file as profile' });
+    try {
+      const data = body.data.url !== undefined ? await fetchModelFile(body.data.url, config.ALLOW_PRIVATE_UPSTREAMS) : body.data.profile;
+      return { added: models.add(data).map((m) => m.id), ...models.list() };
+    } catch (err) {
+      return reply.code(400).send({ error: (err as Error).message });
+    }
+  });
+  app.delete<{ Params: { id: string } }>('/api/v1/models/:id', async (req, reply) => {
+    const denied = requireAdmin(req);
+    if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
+    return models.remove(req.params.id) ? models.list() : reply.code(404).send({ error: 'no imported model with that id' });
   });
   app.post('/api/v1/stations/bulk', async (req, reply) => {
     const denied = requireAdmin(req);

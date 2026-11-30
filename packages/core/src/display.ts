@@ -14,7 +14,16 @@ function supported94i(cp: number): boolean {
   return cp === 0x20ac;
 }
 
-const SUPPORTED: Record<DisplayProfile, (cp: number) => boolean> = { stream94i: supported94i, none: () => true };
+/** What one display shows: built in for the known models, or built from an imported model file (see models.ts). */
+export interface DisplayRules {
+  supports(cp: number): boolean;
+  /** Characters replaced outright, before anything else is decided ("–" becomes "-"). */
+  replace: Record<string, string>;
+  limit: TitleLimit;
+  /** True when text is passed through unchanged. */
+  passthrough?: boolean;
+}
+
 
 /**
  * The most a display shows of a title. Measured on the Stream 94i with long test titles (2026-11-30): the text area holds
@@ -29,6 +38,11 @@ export interface TitleLimit {
 export const TITLE_LIMIT: Record<DisplayProfile, TitleLimit> = {
   stream94i: { chars: 190, bytes: 265 },
   none: { chars: Infinity, bytes: Infinity },
+};
+
+export const BUILTIN_RULES: Record<DisplayProfile, DisplayRules> = {
+  stream94i: { supports: supported94i, replace: {}, limit: TITLE_LIMIT.stream94i },
+  none: { supports: () => true, replace: {}, limit: TITLE_LIMIT.none, passthrough: true },
 };
 
 const utf8 = (s: string): number => new TextEncoder().encode(s).length;
@@ -134,12 +148,18 @@ function replacement(ch: string, ok: (cp: number) => boolean): string {
 }
 
 /** The text as a radio with this profile can show it. Line breaks are kept (as line feeds). */
-export function toDisplayText(text: string, profile: DisplayProfile = 'stream94i'): string {
-  if (profile === 'none') return text;
-  const ok = SUPPORTED[profile];
+export function toDisplayText(text: string, profile: DisplayProfile | DisplayRules = 'stream94i'): string {
+  const rules = typeof profile === 'string' ? BUILTIN_RULES[profile] : profile;
+  if (rules.passthrough) return text;
+  const ok = rules.supports;
   const lf = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   let out = '';
   for (const ch of lf) {
+    const fixed = rules.replace[ch];
+    if (fixed !== undefined) {
+      out += fixed;
+      continue;
+    }
     if (INVISIBLE.test(ch)) continue;
     const cp = ch.codePointAt(0)!;
     if (ch !== '\n' && (cp < 0x20 || (cp >= 0x7f && cp <= 0x9f)) && LOOKALIKE[ch] === undefined) {
@@ -150,5 +170,5 @@ export function toDisplayText(text: string, profile: DisplayProfile = 'stream94i
     else if (ok(cp) && (ch === ' ' || ch === '«' || ch === '»')) out += LOOKALIKE[ch]; // drawn, but plainer is safer in titles
     else out += replacement(ch, ok);
   }
-  return shortenTitle(out, TITLE_LIMIT[profile]);
+  return shortenTitle(out, rules.limit);
 }
