@@ -6,11 +6,10 @@ import type { NowPlaying } from '@radioformer/core';
  *   test:lines    different characters that might start a new line
  *   test:charset  pages of letters and symbols from many alphabets
  *   test:charsetall all of those pages in one title that never changes, followed by numbered ruler lines (finds the longest title a display shows)
- *   test:charset5 five of those pages at a time, one per line, changing every `LONG_PAGE_SECONDS` (for text that scrolls)
+ *   test:charset5 several of those pages at a time (4 groups), one per line, changing every `LONG_PAGE_SECONDS` (for text that scrolls)
  */
 export const PAGE_SECONDS = 10;
 export const LONG_PAGE_SECONDS = 30;
-export const PAGES_PER_GROUP = 5;
 
 const ONE = 'LINE-ONE';
 const TWO = 'LINE-TWO';
@@ -70,16 +69,24 @@ function page(kind: string, nowSec: number): string {
   return `${i + 1}/${LINES.length} ${label}: ${ONE}${sep}${TWO}`;
 }
 
-/** Five numbered pages of the character test, one per line. */
+/** Which character pages go together (first and last, counting from 1). The first run of five is split in two. */
+const GROUPS: [number, number][] = [
+  [1, 3],
+  [4, 5],
+  [6, 10],
+  [11, 14],
+];
+
+/** Some of the numbered pages of the character test, one per line. */
 function group(nowSec: number): string {
-  const groups = Math.ceil(CHARSET.length / PAGES_PER_GROUP);
-  const g = Math.floor(nowSec / LONG_PAGE_SECONDS) % groups;
+  const g = Math.floor(nowSec / LONG_PAGE_SECONDS) % GROUPS.length;
+  const [from, to] = GROUPS[g]!;
   const lines: string[] = [];
-  for (let i = g * PAGES_PER_GROUP; i < Math.min(CHARSET.length, (g + 1) * PAGES_PER_GROUP); i++) {
+  for (let i = from - 1; i < Math.min(CHARSET.length, to); i++) {
     const [label, text] = CHARSET[i]!;
     lines.push(`${i + 1}/${CHARSET.length} ${label}: ${text}`);
   }
-  return `Group ${g + 1}/${groups}\n${lines.join('\n')}`;
+  return `Group ${g + 1}/${GROUPS.length}\n${lines.join('\n')}`;
 }
 
 /** The longest title the metadata format carries is 4080 bytes including `StreamTitle='...';`. */

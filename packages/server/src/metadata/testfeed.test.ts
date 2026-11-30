@@ -16,16 +16,15 @@ test('the character pages cycle and carry real letters', () => {
   assert.equal(testFeed('charset', 0).title, testFeed('charset', PAGE_SECONDS - 1).title); // one page for the whole interval
 });
 
-test('the grouped character test shows five pages at a time, one per line', () => {
-  const first = testFeed('charset5', 0).title.split('\n');
-  assert.equal(first[0], 'Group 1/3');
-  assert.equal(first.length, 6);
-  assert.match(first[1]!, /^1\/14 ASCII upper/);
-  assert.match(first[5]!, /^5\/14 /);
-  const last = testFeed('charset5', LONG_PAGE_SECONDS * 2).title.split('\n');
-  assert.equal(last.length, 5); // 14 pages: 5 + 5 + 4
-  assert.match(last[4]!, /^14\/14 /);
-  assert.equal(testFeed('charset5', LONG_PAGE_SECONDS * 3).title, testFeed('charset5', 0).title);
+test('the grouped character test shows its pages in four groups, one per line', () => {
+  const at = (g: number) => testFeed('charset5', LONG_PAGE_SECONDS * g).title.split('\n');
+  const g1 = at(0);
+  assert.equal(g1[0], 'Group 1/4');
+  assert.deepEqual(g1.slice(1).map((l) => l.split(' ')[0]), ['1/14', '2/14', '3/14']);
+  assert.deepEqual(at(1).slice(1).map((l) => l.split(' ')[0]), ['4/14', '5/14']);
+  assert.equal(at(2).length, 6); // header and pages 6 to 10
+  assert.deepEqual(at(3).slice(1).map((l) => l.split(' ')[0]), ['11/14', '12/14', '13/14', '14/14']);
+  assert.equal(testFeed('charset5', LONG_PAGE_SECONDS * 4).title, testFeed('charset5', 0).title);
   assert.equal(testFeed('charset5', 0).title, testFeed('charset5', LONG_PAGE_SECONDS - 1).title);
 });
 
