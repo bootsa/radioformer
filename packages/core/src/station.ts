@@ -22,7 +22,7 @@ export const Station = z.object({
    * How the title shown on the radio is put together when a metadata source is set, e.g.
    * `{artist} - {title}[ · On air: {programme}][ · Next: {next}]`. Empty means "Artist - Title".
    */
-  titleTemplate: z.string().max(300).default(''),
+  titleTemplate: z.string().max(5000).default(''),
   /**
    * The id this station has in the radio's original directory (Airable), when it is a counterpart of one.
    * The radio is shown this id, so presets keep working if Radioformer's DNS is ever bypassed. Empty means none.

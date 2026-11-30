@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
-import { APP_NAME, renderTitle, Station, toDisplayText } from '@radioformer/core';
+import { APP_NAME, renderTitle, SCRIPT_SOURCE, scriptPage, Station, toDisplayText } from '@radioformer/core';
 import { handleXml } from '@radioformer/protocol-xml';
 import { connectStream } from '@radioformer/stream';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
@@ -35,6 +35,7 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
   const app = Fastify({ logger: config.LOG_LEVEL === 'silent' ? false : { level: config.LOG_LEVEL } });
   let active = 0;
 
+  const sourceKnown = (source: string): boolean => SCRIPT_SOURCE.test(source) || metadata.knows(source);
   const proxyThis = (s: Station): boolean => s.proxyMode === 'proxy' || (s.proxyMode === 'auto' && (s.transformer !== 'none' || s.metadataSource !== ''));
 
   // ---- radio protocol (older radios, XML) ----
@@ -117,15 +118,17 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
     const ac = new AbortController();
     req.raw.on('close', () => ac.abort());
     active++;
-    const lease = station.metadataSource ? await metadata.acquire(station.metadataSource).catch(() => null) : null;
+    const script = SCRIPT_SOURCE.exec(station.metadataSource);
+    const lease = station.metadataSource && !script ? await metadata.acquire(station.metadataSource).catch(() => null) : null;
     try {
       const up = await connectStream({
         url: station.streamUrl,
         transformer: station.transformer,
         wantMeta,
         signal: ac.signal,
-        // the test feeds exist to see what the display does with raw text, so they are not cleaned
-        ...(station.metadataSource.startsWith('test:') ? {} : { cleanTitle: (t: string) => toDisplayText(t, config.DISPLAY_PROFILE ?? 'stream94i') }),
+        // the test and script feeds exist to see what the display does with raw text, so they are not cleaned
+        ...(station.metadataSource.startsWith('test:') || script ? {} : { cleanTitle: (t: string) => toDisplayText(t, config.DISPLAY_PROFILE ?? 'stream94i') }),
+        ...(script ? { titleSource: () => scriptPage(station.titleTemplate, Date.now() / 1000, Number(script[1])) } : {}),
         ...(lease ? { titleSource: () => { const np = lease.current(); return np ? renderTitle(np, station.titleTemplate) : ''; } } : {}),
       });
       reply.hijack();
@@ -239,7 +242,7 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
     if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
     const parsed = NewStation.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues });
-    if (parsed.data.metadataSource && !metadata.knows(parsed.data.metadataSource)) return reply.code(400).send({ error: 'unknown metadata source' });
+    if (parsed.data.metadataSource && !sourceKnown(parsed.data.metadataSource)) return reply.code(400).send({ error: 'unknown metadata source' });
     return reply.code(201).send(library.createStation(parsed.data));
   });
   app.put<{ Params: { id: string } }>('/api/v1/stations/:id', async (req, reply) => {
@@ -247,7 +250,7 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
     if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
     const parsed = NewStation.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues });
-    if (parsed.data.metadataSource && !metadata.knows(parsed.data.metadataSource)) return reply.code(400).send({ error: 'unknown metadata source' });
+    if (parsed.data.metadataSource && !sourceKnown(parsed.data.metadataSource)) return reply.code(400).send({ error: 'unknown metadata source' });
     const s = /^\d+$/.test(req.params.id) ? library.updateStation(Number(req.params.id), parsed.data) : null;
     return s ?? reply.code(404).send({ error: 'not found' });
   });

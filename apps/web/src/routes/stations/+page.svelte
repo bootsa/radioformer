@@ -146,9 +146,9 @@
 						<option value="dalet-xml">Dalet XML titles</option>
 					</select>
 				</div>
-				<div><Label for="source">Metadata source (e.g. radiofrance:7)</Label><Input id="source" bind:value={draft.metadataSource} /></div>
+				<div><Label for="source">Metadata source (radiofrance:7, bbc:bbc_6music, or script:10 for a hand-written test)</Label><Input id="source" bind:value={draft.metadataSource} /></div>
 				<div class="sm:col-span-2">
-					<TitleFormatEditor bind:value={draft.titleTemplate} stationName={draft.name} image={draft.logoId ? `/logo/${draft.logoId}.png` : ''} live={live} radios={radios} />
+					<TitleFormatEditor bind:value={draft.titleTemplate} stationName={draft.name} image={draft.logoId ? `/logo/${draft.logoId}.png` : ''} live={live} radios={radios} source={draft.metadataSource} />
 				</div>
 				<div class="sm:col-span-2 rounded-md border p-3">
 					<Label for="dirid">Id in the radio's original directory</Label>

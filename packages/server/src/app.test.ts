@@ -237,3 +237,26 @@ test('an unknown metadata provider is rejected, a known one accepted', async () 
   assert.equal(good.json().metadataSource, 'radiofrance:7');
   await app.close();
 });
+
+test('a script station sends its own text, as written, and a normal station has the display clean-up', async () => {
+  const fake = await plainIcecast(40_000);
+  const metadata = new MetadataHub({ providers: { fake: { fetch: async () => ({ title: 'Ana “Song” – live', track: null, programme: null, previous: [], next: null, fetchedAt: 0 }) } } });
+  const library = new SqliteLibrary(openDb(':memory:'));
+  const app = await buildApp({ WEB_DIR: '/x', LOG_LEVEL: 'silent', ADMIN_TOKEN: TOKEN, ALLOW_PRIVATE_UPSTREAMS: true, MAX_STREAMS: 4 } as Parameters<typeof buildApp>[0], library, { metadata });
+  const base = { logoId: null, description: '', country: '', language: '', tags: [], transformer: 'none' as const, proxyMode: 'auto' as const, collection: '', directoryId: '' };
+  library.createStation({ ...base, name: 'Script', streamUrl: `http://127.0.0.1:${fake.port}/live`, metadataSource: 'script:10', titleTemplate: 'One “raw”\\nline two\\u2028x' });
+  library.createStation({ ...base, name: 'Feed', streamUrl: `http://127.0.0.1:${fake.port}/live`, metadataSource: 'fake:1', titleTemplate: '' });
+  try {
+    const bad = await app.inject({ method: 'POST', url: '/api/v1/stations', headers: auth, payload: { name: 'x', streamUrl: 'http://x/y', metadataSource: 'script:' } });
+    assert.equal(bad.statusCode, 400);
+    const ok = await app.inject({ method: 'POST', url: '/api/v1/stations', headers: auth, payload: { name: 'S', streamUrl: 'http://x/y', metadataSource: 'script:10', titleTemplate: 'a\nb' } });
+    assert.equal(ok.statusCode, 201);
+    const script = await app.inject({ url: '/s/1000', headers: { 'icy-metadata': '1' } });
+    assert.ok(script.rawPayload.toString('utf8').includes("StreamTitle='One “raw”\nline two\u2028x';"));
+    const feed = await app.inject({ url: '/s/1001', headers: { 'icy-metadata': '1' } });
+    assert.ok(feed.rawPayload.toString('utf8').includes("StreamTitle='Ana \"Song\" - live';")); // curly quotes and the dash cleaned for the display
+  } finally {
+    fake.close();
+    await app.close();
+  }
+});
