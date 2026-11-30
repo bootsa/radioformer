@@ -11,6 +11,7 @@
 
 	let settings = $state<Settings | null>(null);
 	let name = $state('');
+	let host = $state('');
 	let busy = $state(false);
 
 	const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong');
@@ -19,6 +20,7 @@
 		api.settings().then((s) => {
 			settings = s;
 			name = s.deviceName;
+			host = s.serverName;
 		}).catch((e: unknown) => toast.error(message(e)));
 	});
 
@@ -29,6 +31,20 @@
 			settings = await api.setSettings({ deviceName: name.trim() });
 			name = settings.deviceName;
 			toast.success(name ? `The radio is now called "${name}"` : 'The default name is used again');
+		} catch (err) {
+			toast.error(message(err));
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function saveHost(e: SubmitEvent) {
+		e.preventDefault();
+		busy = true;
+		try {
+			settings = await api.setSettings({ serverName: host.trim() });
+			host = settings.serverName;
+			toast.success('The server name is saved');
 		} catch (err) {
 			toast.error(message(err));
 		} finally {
@@ -69,12 +85,28 @@
 					</div>
 					<Button type="submit" disabled={!session.admin || busy || name.trim() === settings.deviceName}>Save</Button>
 				</form>
-				{#if settings.deviceName && hostnameFor(settings.deviceName)}
-					<p class="mt-2 text-sm">Also on the network as <code>http://{hostnameFor(settings.deviceName)}.local/</code> (announced by mDNS, so no router entry is needed).</p>
-				{/if}
 				<p class="text-muted-foreground mt-2 text-xs">
 					The new name is used the next time an app asks for it. Apps that already know the radio may keep the old name until they reconnect or are restarted, and Home Assistant may show it as a new name.
 				</p>
+			</Card.Content>
+		</Card.Root>
+
+		<Card.Root>
+			<Card.Header>
+				<Card.Title>Name of this server</Card.Title>
+				<Card.Description>The address of this web page on your network, announced by mDNS so no router entry is needed. It belongs to the server, not to a radio, so renaming the radio above does not change it.</Card.Description>
+			</Card.Header>
+			<Card.Content>
+				<form class="flex flex-wrap items-end gap-2" onsubmit={saveHost}>
+					<div class="min-w-48 flex-1">
+						<Label for="server-name">Name</Label>
+						<Input id="server-name" maxlength={60} placeholder="radioformer" disabled={!session.admin} bind:value={host} />
+					</div>
+					<Button type="submit" disabled={!session.admin || busy || host.trim() === settings.serverName}>Save</Button>
+				</form>
+				{#if settings.serverName && hostnameFor(settings.serverName)}
+					<p class="mt-2 text-sm">Reachable as <code>http://{hostnameFor(settings.serverName)}.local/</code></p>
+				{/if}
 			</Card.Content>
 		</Card.Root>
 

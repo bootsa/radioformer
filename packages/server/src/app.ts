@@ -243,15 +243,19 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
     return found ?? reply.code(502).send({ error: 'the original directory did not answer' });
   });
   // ---- settings and folders ----
-  const settings = () => ({ dev: library.getSetting('dev') === 'true', devFolders, deviceName: library.getSetting('deviceName') ?? '' });
+  const settings = () => ({ dev: library.getSetting('dev') === 'true', devFolders, deviceName: library.getSetting('deviceName') ?? '',
+    // the server's own network name (mDNS); until it is set it keeps the old behaviour of following the radio's name
+    serverName: library.getSetting('serverName') ?? library.getSetting('deviceName') ?? '',
+  });
   app.get('/api/v1/settings', async () => settings());
   app.put('/api/v1/settings', async (req, reply) => {
     const denied = requireAdmin(req);
     if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
-    const body = z.object({ dev: z.boolean().optional(), deviceName: z.string().trim().max(60).optional() }).safeParse(req.body);
+    const body = z.object({ dev: z.boolean().optional(), deviceName: z.string().trim().max(60).optional(), serverName: z.string().trim().max(60).optional() }).safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: body.error.issues });
     if (body.data.dev !== undefined) library.setSetting('dev', String(body.data.dev));
     if (body.data.deviceName !== undefined) library.setSetting('deviceName', body.data.deviceName);
+    if (body.data.serverName !== undefined) library.setSetting('serverName', body.data.serverName);
     return settings();
   });
   app.post('/api/v1/stations/bulk', async (req, reply) => {

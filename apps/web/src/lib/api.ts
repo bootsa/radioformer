@@ -17,6 +17,8 @@ export interface Settings {
 	devFolders: string[];
 	/** The name apps see for the radio; empty means the default. */
 	deviceName: string;
+	/** The server's own network name (mDNS, <name>.local). */
+	serverName: string;
 }
 
 export class ApiError extends Error {
@@ -84,7 +86,7 @@ export const api = {
 	deleteStation: (id: number) => request<void>(`/api/v1/stations/${id}`, { method: 'DELETE' }),
 	setStationLogo: (id: number, url: string) => request<{ logoId: number }>(`/api/v1/stations/${id}/logo`, post({ url })),
 	settings: () => request<Settings>('/api/v1/settings'),
-	setSettings: (s: { dev?: boolean; deviceName?: string }) => request<Settings>('/api/v1/settings', { method: 'PUT', body: JSON.stringify(s) }),
+	setSettings: (s: { dev?: boolean; deviceName?: string; serverName?: string }) => request<Settings>('/api/v1/settings', { method: 'PUT', body: JSON.stringify(s) }),
 	/** Adds and removes values of one list (countries, languages, locations, tags, groups) on several stations, or replaces it with `set`. */
 	bulkEdit: (ids: number[], field: ListField, edit: { add?: string[]; remove?: string[]; set?: string[] }) => request<{ changed: number }>('/api/v1/stations/bulk', post({ ids, field, ...edit })),
 	deleteGroup: (path: string) => request<{ changed: number }>('/api/v1/groups/delete', post({ path })),
