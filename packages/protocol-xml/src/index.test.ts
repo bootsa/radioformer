@@ -87,3 +87,17 @@ test('a station with a directory id is shown, and found, under that id', () => {
   assert.match(detail, /FIP Jazz/);
   assert.match(detail, /<StationId>4779848458711058<\/StationId>/);
 });
+
+test('folders chosen for the top are listed next to "Radio stations", and lead back there', () => {
+  const top = { ...ctx, rootCollections: ['Portugal', 'Nonexistent'] };
+  const root = handleXml('/', q('go=initial&mac=e011516159f8bb18bfdaae427f54ac93'), top)!.body;
+  assert.match(root, /<Title>Radio stations<\/Title>/);
+  assert.match(root, /<Title>Portugal<\/Title>/);
+  assert.doesNotMatch(root, /Nonexistent/); // only folders that exist
+  const list = handleXml('/list', q('tid=1'), top)!.body;
+  assert.doesNotMatch(list, /<Title>Portugal<\/Title>/); // no longer inside "Radio stations"
+  const folder = handleXml('/list', q('tid=1&cat=Portugal'), top)!.body;
+  assert.match(folder, /<UrlPrevious>[^<]*go=initial/); // back goes to the top
+  const normal = handleXml('/list', q('tid=1&cat=Portugal'), ctx)!.body;
+  assert.match(normal, /<UrlPrevious>[^<]*\/list\?tid=1</);
+});

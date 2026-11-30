@@ -13,6 +13,8 @@ export interface XmlContext {
   logoUrl(station: Station): string;
   /** Called with the radio's `mac` on every request that carries one. */
   radioSeen?(mac: string): void;
+  /** Folders shown at the top, next to "Radio stations", instead of inside it. */
+  rootCollections?: string[];
 }
 
 export interface XmlResponse {
@@ -90,10 +92,11 @@ export function handleXml(path: string, query: URLSearchParams, ctx: XmlContext)
 
   if (path === '/list') {
     const cat = query.get('cat');
+    const top = new Set(ctx.rootCollections ?? []);
     const stations = ctx.library.listStations(cat ?? undefined);
     const items: Item[] = [];
-    items.push(previous(ctx, cat ? '/list?tid=1' : '/?go=initial'));
-    if (!cat) for (const c of ctx.library.listCollections()) items.push(dir(ctx, c, `/list?tid=1&cat=${encodeURIComponent(c)}`));
+    items.push(previous(ctx, cat && !top.has(cat) ? '/list?tid=1' : '/?go=initial'));
+    if (!cat) for (const c of ctx.library.listCollections()) if (!top.has(c)) items.push(dir(ctx, c, `/list?tid=1&cat=${encodeURIComponent(c)}`));
     const rest = (cat ? stations : stations.filter((s) => !s.collection)).map((s) => stationItem(ctx, s, false));
     const { shown, total } = paged([...items.slice(1), ...rest], query);
     return ok(renderList([items[0]!, ...shown], total));
@@ -102,7 +105,8 @@ export function handleXml(path: string, query: URLSearchParams, ctx: XmlContext)
   // Root menu, shown for the first request after login and whenever nothing else matches.
   const rootPath = path === '' || path === '/' || path === '/index';
   if (LOGIN_PATH.test(path) || (rootPath && (mac || query.get('go') === 'initial'))) {
-    return ok(renderList([dir(ctx, 'Radio stations', '/list?tid=1')]));
+    const top = (ctx.rootCollections ?? []).filter((c) => ctx.library.listCollections().includes(c));
+    return ok(renderList([dir(ctx, 'Radio stations', '/list?tid=1'), ...top.map((c) => dir(ctx, c, `/list?tid=1&cat=${encodeURIComponent(c)}`))]));
   }
   return null;
 }

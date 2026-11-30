@@ -23,7 +23,7 @@ import { RadioManager } from './radios.ts';
 export const VERSION = '0.1.0';
 
 type AppConfig = Pick<Config, 'WEB_DIR' | 'LOG_LEVEL' | 'ADMIN_TOKEN' | 'PUBLIC_URL' | 'ALLOW_PRIVATE_UPSTREAMS' | 'MAX_STREAMS'> &
-  Partial<Pick<Config, 'FSAPI_FACE_PORT' | 'FSAPI_FACE_PIN' | 'FSAPI_FACE_RADIO' | 'FSAPI_FACE_NAME' | 'FSAPI_FACE_ASSET_URL' | 'UPNP_FACE_PORT' | 'UPNP_FACE_NAME' | 'UPNP_FACE_RADIO' | 'UPNP_FACE_UUID' | 'UPNP_FACE_PUBLIC_URL' | 'UPNP_FACE_MODE' | 'UPNP_FACE_METADATA' | 'DISPLAY_PROFILE'>>;
+  Partial<Pick<Config, 'FSAPI_FACE_PORT' | 'FSAPI_FACE_PIN' | 'FSAPI_FACE_RADIO' | 'FSAPI_FACE_NAME' | 'FSAPI_FACE_ASSET_URL' | 'UPNP_FACE_PORT' | 'UPNP_FACE_NAME' | 'UPNP_FACE_RADIO' | 'UPNP_FACE_UUID' | 'UPNP_FACE_PUBLIC_URL' | 'UPNP_FACE_MODE' | 'UPNP_FACE_METADATA' | 'DISPLAY_PROFILE' | 'ROOT_FOLDERS'>>;
 
 function baseUrl(req: FastifyRequest, config: AppConfig): string {
   if (config.PUBLIC_URL) return config.PUBLIC_URL.replace(/\/$/, '');
@@ -48,6 +48,7 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
     const foreignStation = !!search && /^\d+$/.test(search) && !(/^\d{10,19}$/.test(search) ? library.getStationByDirectoryId(search) : library.getStation(Number(search)));
     const res = foreignStation ? null : handleXml(url.pathname, url.searchParams, {
       library,
+      rootCollections: (config.ROOT_FOLDERS ?? '').split(',').map((c) => c.trim()).filter(Boolean),
       url: (p) => `${base}${p}`,
       streamUrl: (s) => (proxyThis(s) ? `${base}/s/${s.id}` : s.streamUrl),
       logoUrl: (s) => (s.logoId ? `${base}/logo/${s.logoId}.png` : `${base}/media/default.png`),
