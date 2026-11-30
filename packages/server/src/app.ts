@@ -124,7 +124,8 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
         transformer: station.transformer,
         wantMeta,
         signal: ac.signal,
-        cleanTitle: (t) => toDisplayText(t, config.DISPLAY_PROFILE ?? 'stream94i'),
+        // the test feeds exist to see what the display does with raw text, so they are not cleaned
+        ...(station.metadataSource.startsWith('test:') ? {} : { cleanTitle: (t: string) => toDisplayText(t, config.DISPLAY_PROFILE ?? 'stream94i') }),
         ...(lease ? { titleSource: () => { const np = lease.current(); return np ? renderTitle(np, station.titleTemplate) : ''; } } : {}),
       });
       reply.hijack();

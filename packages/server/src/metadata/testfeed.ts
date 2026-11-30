@@ -5,8 +5,11 @@ import type { NowPlaying } from '@radioformer/core';
  * `PAGE_SECONDS`, cycling through candidate characters, so someone watching the display can report what each does.
  *   test:lines    different characters that might start a new line
  *   test:charset  pages of letters and symbols from many alphabets
+ *   test:charset5 five of those pages at a time, one per line, changing every `LONG_PAGE_SECONDS` (for text that scrolls)
  */
 export const PAGE_SECONDS = 10;
+export const LONG_PAGE_SECONDS = 30;
+export const PAGES_PER_GROUP = 5;
 
 const ONE = 'LINE-ONE';
 const TWO = 'LINE-TWO';
@@ -66,6 +69,19 @@ function page(kind: string, nowSec: number): string {
   return `${i + 1}/${LINES.length} ${label}: ${ONE}${sep}${TWO}`;
 }
 
+/** Five numbered pages of the character test, one per line. */
+function group(nowSec: number): string {
+  const groups = Math.ceil(CHARSET.length / PAGES_PER_GROUP);
+  const g = Math.floor(nowSec / LONG_PAGE_SECONDS) % groups;
+  const lines: string[] = [];
+  for (let i = g * PAGES_PER_GROUP; i < Math.min(CHARSET.length, (g + 1) * PAGES_PER_GROUP); i++) {
+    const [label, text] = CHARSET[i]!;
+    lines.push(`${i + 1}/${CHARSET.length} ${label}: ${text}`);
+  }
+  return `Group ${g + 1}/${groups}\n${lines.join('\n')}`;
+}
+
 export function testFeed(kind: string, nowSec = Math.floor(Date.now() / 1000)): NowPlaying {
-  return { title: page(kind === 'charset' ? 'charset' : 'lines', nowSec), track: null, programme: null, previous: [], next: null, fetchedAt: nowSec };
+  const title = kind === 'charset5' ? group(nowSec) : page(kind === 'charset' ? 'charset' : 'lines', nowSec);
+  return { title, track: null, programme: null, previous: [], next: null, fetchedAt: nowSec };
 }
