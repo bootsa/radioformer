@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fetchBbc, parseBbcSegments } from './bbc.ts';
+import { fetchBbc, parseBbcBroadcasts, parseBbcSegments } from './bbc.ts';
 
 const sample = {
   data: [
@@ -27,8 +27,8 @@ test('nothing playing, or a broken answer, gives an empty title', () => {
 test('the feed address and errors', async () => {
   let asked = '';
   const ok = await fetchBbc('bbc_6music', async (url) => {
-    asked = String(url);
-    return new Response(JSON.stringify(sample));
+    if (String(url).includes('segments')) asked = String(url);
+    return new Response(JSON.stringify(String(url).includes('segments') ? sample : { error: 'no show feed' }));
   });
   assert.match(asked, /services\/bbc_6music\/segments\/latest/);
   assert.equal(ok.track?.title, 'notion 1');
@@ -48,4 +48,17 @@ test('the same picture on every track is the BBC\'s default, so no cover is show
   );
   assert.equal(np.track?.cover, '');
   assert.equal(np.previous[0]?.cover, '');
+});
+
+const shows = { data: [{ start: '2026-11-30T00:00:00Z', end: '2026-11-30T03:00:00Z', titles: { primary: "Guy Garvey's Finest Hour", secondary: 'This is the Kit' } }, { start: '2026-11-30T03:00:00Z', end: '2026-11-30T04:00:00Z', titles: { primary: 'The 6 Music Playlist' } }] };
+const at = (iso: string) => Date.parse(iso) / 1000;
+
+test('the show on air is picked by time, and its name is shown between tracks', () => {
+  assert.equal(parseBbcBroadcasts(shows, at('2026-11-30T00:10:00Z'))?.title, "Guy Garvey's Finest Hour");
+  assert.equal(parseBbcBroadcasts(shows, at('2026-11-30T03:30:00Z'))?.title, 'The 6 Music Playlist');
+  assert.equal(parseBbcBroadcasts(shows, at('2026-11-30T09:00:00Z')), null);
+  const gap = parseBbcSegments({ data: [{ segment_type: 'music', titles: { primary: 'A', secondary: 'a' }, offset: { start: 0, end: 10, now_playing: false } }] }, at('2026-11-30T00:10:00Z'), shows);
+  assert.equal(gap.track, null);
+  assert.equal(gap.title, "Guy Garvey's Finest Hour");
+  assert.equal(gap.programme?.title, "Guy Garvey's Finest Hour");
 });
