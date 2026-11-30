@@ -17,13 +17,13 @@ export const isFiltering = (f: StationFilter): boolean => Boolean(f.text.trim() 
 const norm = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 export function matchesFilter(s: Station, f: StationFilter): boolean {
-  if (f.language && s.language !== f.language) return false;
-  if (f.country && s.country !== f.country) return false;
-  if (f.location && s.location !== f.location) return false;
+  if (f.language && !s.languages.includes(f.language)) return false;
+  if (f.country && !s.countries.includes(f.country)) return false;
+  if (f.location && !s.locations.includes(f.location)) return false;
   if (f.tags.some((t) => !s.tags.includes(t))) return false;
   const text = norm(f.text.trim());
   if (!text) return true;
-  return text.split(/\s+/).every((word) => norm([s.name, s.description, s.collection, s.location, s.language, s.country, ...s.tags].join(' ')).includes(word));
+  return text.split(/\s+/).every((word) => norm([s.name, s.description, ...s.groups, ...s.locations, ...s.languages, ...s.countries.map(countryName), ...s.tags].join(' ')).includes(word));
 }
 
 export interface Facets {
@@ -42,9 +42,9 @@ const count = (values: string[]): [string, number][] => {
 /** The values that exist, with how many stations have each, for the filter lists and the radio's "Browse" folders. */
 export function facets(stations: Station[]): Facets {
   return {
-    languages: count(stations.map((s) => s.language)),
-    countries: count(stations.map((s) => s.country)),
-    locations: count(stations.map((s) => s.location)),
+    languages: count(stations.flatMap((s) => s.languages)),
+    countries: count(stations.flatMap((s) => s.countries)),
+    locations: count(stations.flatMap((s) => s.locations)),
     tags: count(stations.flatMap((s) => s.tags)),
   };
 }

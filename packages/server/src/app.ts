@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
-import { APP_NAME, isInside, normalizeFolder, renderTitle, SCRIPT_SOURCE, scriptPage, Station, toDisplayText } from '@radioformer/core';
+import { APP_NAME, isInside, LIST_FIELDS, normalizeFolder, renderTitle, SCRIPT_SOURCE, scriptPage, Station, toDisplayText } from '@radioformer/core';
 import { handleXml } from '@radioformer/protocol-xml';
 import { connectStream } from '@radioformer/stream';
 import { z } from 'zod';
@@ -251,30 +251,34 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
     library.setSetting('dev', String(body.data.dev));
     return { dev: body.data.dev, devFolders };
   });
-  app.post('/api/v1/stations/move', async (req, reply) => {
+  app.post('/api/v1/stations/bulk', async (req, reply) => {
     const denied = requireAdmin(req);
     if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
-    const body = z.object({ ids: z.array(z.number().int().positive()).min(1).max(500), folder: z.string().max(100) }).safeParse(req.body);
+    const values = z.array(z.string().max(100)).max(100);
+    const body = z
+      .object({ ids: z.array(z.number().int().positive()).min(1).max(500), field: z.enum(LIST_FIELDS), add: values.optional(), remove: values.optional(), set: values.optional() })
+      .safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: body.error.issues });
-    return { changed: library.setCollection(body.data.ids, body.data.folder) };
+    const { ids, field, ...edit } = body.data;
+    return { changed: library.editStations(ids, field, edit) };
   });
-  app.post('/api/v1/folders/move', async (req, reply) => {
+  app.post('/api/v1/groups/rename', async (req, reply) => {
     const denied = requireAdmin(req);
     if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
     const body = z.object({ from: z.string().max(100), to: z.string().max(100) }).safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: body.error.issues });
     const from = normalizeFolder(body.data.from);
     const to = normalizeFolder(body.data.to);
-    if (!from) return reply.code(400).send({ error: 'name the folder to move' });
-    if (to !== from && isInside(to, from)) return reply.code(400).send({ error: 'a folder cannot be moved into itself' });
-    return { changed: library.moveFolder(from, to) };
+    if (!from) return reply.code(400).send({ error: 'name the group to move' });
+    if (to !== from && isInside(to, from)) return reply.code(400).send({ error: 'a group cannot be moved into itself' });
+    return { changed: library.renameGroup(from, to) };
   });
-  app.post('/api/v1/folders/delete', async (req, reply) => {
+  app.post('/api/v1/groups/delete', async (req, reply) => {
     const denied = requireAdmin(req);
     if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
     const body = z.object({ path: z.string().max(100) }).safeParse(req.body);
-    if (!body.success || !normalizeFolder(body.data.path)) return reply.code(400).send({ error: 'name the folder to delete' });
-    return { changed: library.dissolveFolder(body.data.path) };
+    if (!body.success || !normalizeFolder(body.data.path)) return reply.code(400).send({ error: 'name the group to delete' });
+    return { changed: library.dissolveGroup(body.data.path) };
   });
   app.post('/api/v1/stations', async (req, reply) => {
     const denied = requireAdmin(req);

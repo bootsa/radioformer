@@ -1,4 +1,4 @@
-import { countryName, facets, folderParent, isInside, languageName, normalizeFolder, topFolder, type LibraryReader, type Station } from '@radioformer/core';
+import { buildGroupTree, countryName, facets, folderParent, languageName, normalizeFolder, topFolder, type GroupNode, type LibraryReader, type Station } from '@radioformer/core';
 import { renderList, xmlText, type Item } from './xml.ts';
 
 export { renderList, xmlText } from './xml.ts';
@@ -81,39 +81,65 @@ export function handleXml(path: string, query: URLSearchParams, ctx: XmlContext)
   const devParam = query.get('dev');
   const dev = devParam === null ? ctx.dev === true : devParam !== 'false' && devParam !== '0';
   const devFolders = ctx.devFolders ?? [];
-  const isDevFolder = (c: string) => devFolders.includes(topFolder(c));
-  /** The top of the folders you built: in developer mode it is "Radio stations"; otherwise it is the first screen. */
+  const isDevGroup = (g: string) => devFolders.includes(topFolder(normalizeFolder(g)));
+  const isDevStation = (s: Station) => s.groups.some(isDevGroup);
+  const everything = ctx.library.listStations();
+  /** The stations everyone sees; the ones in a dev group are kept apart. */
+  const normal = everything.filter((s) => !isDevStation(s));
+  const devOnly = everything.filter(isDevStation);
+  /** The top of the groups you built: in developer mode it is "Radio stations"; otherwise it is the first screen. */
   const treeTop = dev ? '/list?tid=1' : '/?go=initial';
   const listUrl = (cat: string) => (cat === '' ? treeTop : `/list?tid=1&cat=${encodeURIComponent(cat)}`);
-  const back = (cat: string) => (cat === '' ? (dev ? '/?go=initial' : null) : isDevFolder(cat) && folderParent(cat) === '' ? '/?go=initial' : listUrl(folderParent(cat)));
 
-  /** "Browse": the stations by language, country, tag or location. Dev folders are left out unless developer mode is on. */
+  /** Finds the group `path` in a tree built from groups. */
+  const nodeFor = (root: GroupNode, path: string): GroupNode | null => {
+    let at: GroupNode | null = root;
+    let sofar = '';
+    for (const part of path.split('/').filter(Boolean)) {
+      sofar = sofar ? `${sofar}/${part}` : part;
+      at = at?.children.find((c) => c.value === sofar) ?? null;
+    }
+    return at;
+  };
+
+  /** One level of a group tree: its sub-groups, then its stations. `urlOf` makes the address of a sub-group, `back` leads out (or null). */
+  const groupLevel = (stations: Station[], cat: string, urlOf: (path: string) => string, back: string | null): XmlResponse => {
+    const node = nodeFor(buildGroupTree(stations, ['group']), cat);
+    const dirs = (node?.children ?? []).map((c) => dir(ctx, c.label, urlOf(c.value ?? '')));
+    const own = (node?.stations ?? []).map((s) => stationItem(ctx, s, false));
+    const withBrowse = cat === '' && urlOf === listUrl && normal.length > 0 ? [dir(ctx, 'Browse', browseUrl('index'))] : [];
+    const { shown, total } = paged([...withBrowse, ...dirs, ...own], query);
+    return ok(renderList([...(back ? [previous(ctx, back)] : []), ...shown], total));
+  };
+
+  /** "Browse": the stations by language, country, tag or location, and inside each, your groups. */
   const BROWSE = [
     ['language', 'By language'],
     ['country', 'By country'],
     ['tag', 'By tag'],
     ['location', 'By location'],
   ] as const;
-  const browsable = (): Station[] => ctx.library.listStations().filter((s) => dev || !isDevFolder(normalizeFolder(s.collection)));
-  const browseUrl = (by: string, value?: string) => `/list?tid=1&browse=${by}${value === undefined ? '' : `&value=${encodeURIComponent(value)}`}`;
-  const browse = (by: string, value: string | null): XmlResponse => {
+  function browseUrl(by: string, value?: string, cat?: string): string {
+    return `/list?tid=1&browse=${by}${value === undefined ? '' : `&value=${encodeURIComponent(value)}`}${cat ? `&cat=${encodeURIComponent(cat)}` : ''}`;
+  }
+  const browse = (by: string, value: string | null, cat: string): XmlResponse => {
+    const stations = dev ? everything : normal;
     if (by === 'index') return ok(renderList([previous(ctx, treeTop), ...BROWSE.map(([k, title]) => dir(ctx, title, browseUrl(k)))]));
     const kind = BROWSE.find(([k]) => k === by);
     if (!kind) return ok(renderList([previous(ctx, treeTop)]));
-    const all = browsable();
     if (value === null) {
-      const f = facets(all);
+      const f = facets(stations);
       const values: [string, number][] = { language: f.languages, country: f.countries, tag: f.tags, location: f.locations }[kind[0]];
       const name = (v: string) => (kind[0] === 'language' ? languageName(v) : kind[0] === 'country' ? countryName(v) : v);
       const dirs = values.map(([v, n]) => ({ v, title: `${name(v)} (${n})` })).sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
       const { shown, total } = paged(dirs.map((d) => dir(ctx, d.title, browseUrl(by, d.v))), query);
       return ok(renderList([previous(ctx, browseUrl('index')), ...shown], total));
     }
-    const match = (s: Station) => (kind[0] === 'tag' ? s.tags.includes(value) : s[kind[0]] === value);
-    const { shown, total } = paged(all.filter(match).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true })).map((s) => stationItem(ctx, s, false)), query);
-    return ok(renderList([previous(ctx, browseUrl(by)), ...shown], total));
+    const has = (s: Station): boolean => (kind[0] === 'tag' ? s.tags : kind[0] === 'country' ? s.countries : kind[0] === 'language' ? s.languages : s.locations).includes(value);
+    const inside = stations.filter(has);
+    return groupLevel(inside, cat, (p) => browseUrl(by, value, p), cat === '' ? browseUrl(by) : browseUrl(by, value, folderParent(cat)));
   };
-  if (path === '/list' && query.get('browse')) return browse(query.get('browse')!, query.get('value'));
+  if (path === '/list' && query.get('browse')) return browse(query.get('browse')!, query.get('value'), normalizeFolder(query.get('cat') ?? ''));
 
   const searchType = query.get('sSearchtype');
   const search = query.get('Search');
@@ -122,37 +148,26 @@ export function handleXml(path: string, query: URLSearchParams, ctx: XmlContext)
     // long ids are those of the original directory; short ones are our own
     const station = /^\d{10,19}$/.test(search) ? ctx.library.getStationByDirectoryId(search) : Number.isFinite(id) ? ctx.library.getStation(id) : null;
     if (!station) return ok(renderList([previous(ctx, '/?go=initial'), dir(ctx, 'No item found for this ID!', '/?go=initial')]));
-    const at = normalizeFolder(station.collection);
+    const at = normalizeFolder(station.groups[0] ?? '');
     return ok(renderList([previous(ctx, listUrl(at)), stationItem(ctx, station, true)]));
   }
 
-  /** What is directly inside a folder: its sub-folders, then its stations. */
-  const level = (cat: string, withBack: boolean): XmlResponse => {
-    const children = new Set<string>();
-    for (const raw of ctx.library.listCollections()) {
-      const c = normalizeFolder(raw);
-      if (!c || c === cat || !isInside(c, cat)) continue;
-      if (!isDevFolder(cat) && isDevFolder(c)) continue; // dev folders are not part of the folders you built
-      const rest = cat === '' ? c : c.slice(cat.length + 1);
-      children.add(cat === '' ? rest.split('/')[0]! : `${cat}/${rest.split('/')[0]!}`);
+  if (path === '/list') {
+    const cat = normalizeFolder(query.get('cat') ?? '');
+    const urlOf = listUrl;
+    if (cat !== '' && isDevGroup(cat)) {
+      // a development group: its own tree, one level up leads back to the first screen
+      return groupLevel(devOnly, cat, urlOf, folderParent(cat) === '' ? '/?go=initial' : listUrl(folderParent(cat)));
     }
-    const browseDir = cat === '' && ctx.library.listStations().length > 0 ? [dir(ctx, 'Browse', browseUrl('index'))] : [];
-    const dirs = [...children].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true })).map((c) => dir(ctx, c.slice(c.lastIndexOf('/') + 1), listUrl(c)));
-    const own = ctx.library.listStations(cat).filter((s) => normalizeFolder(s.collection) === cat).map((s) => stationItem(ctx, s, false));
-    const { shown, total } = paged([...browseDir, ...dirs, ...own], query);
-    const target = withBack ? back(cat) : null;
-    return ok(renderList([...(target ? [previous(ctx, target)] : []), ...shown], total));
-  };
-
-  if (path === '/list') return level(normalizeFolder(query.get('cat') ?? ''), true);
+    return groupLevel(normal, cat, urlOf, cat === '' ? (dev ? '/?go=initial' : null) : listUrl(folderParent(cat)));
+  }
 
   // First screen, shown for the first request after login and whenever nothing else matches.
   const rootPath = path === '' || path === '/' || path === '/index';
   if (LOGIN_PATH.test(path) || (rootPath && (mac || query.get('go') === 'initial'))) {
-    if (!dev) return level('', false);
-    const existing = new Set(ctx.library.listCollections().map((c) => topFolder(normalizeFolder(c))));
-    const extras = devFolders.filter((f) => existing.has(f));
-    return ok(renderList([dir(ctx, 'Radio stations', '/list?tid=1'), ...extras.map((f) => dir(ctx, f, listUrl(f)))]));
+    if (!dev) return groupLevel(normal, '', listUrl, null);
+    const tops = [...new Set(devOnly.flatMap((s) => s.groups.filter(isDevGroup).map((g) => topFolder(normalizeFolder(g)))))].sort();
+    return ok(renderList([dir(ctx, 'Radio stations', '/list?tid=1'), ...tops.map((f) => dir(ctx, f, listUrl(f)))]));
   }
   return null;
 }

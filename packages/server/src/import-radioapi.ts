@@ -31,16 +31,16 @@ export function convertRadioApi(entries: unknown): ImportResult {
       streamUrl: e.url,
       logoId: null,
       description: typeof e.desc === 'string' ? e.desc.slice(0, 1000) : '',
-      country: '',
-      language: '',
+      countries: [],
+      languages: [],
       tags: [],
       transformer: 'none',
       proxyMode: e.proxy === true ? 'proxy' : 'auto',
-      collection: typeof e.category === 'string' ? e.category.slice(0, 100) : '',
+      groups: typeof e.category === 'string' && e.category.trim() ? [e.category.slice(0, 100)] : [],
       metadataSource: '',
       titleTemplate: '',
       directoryId: '',
-      location: '',
+      locations: [],
     });
   }
   return result;

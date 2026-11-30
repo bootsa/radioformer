@@ -1,85 +1,55 @@
 <script lang="ts">
-	import { isFiltering, matchesFilter, NO_FILTER, normalizeFolder, type NowPlaying, type RadioInfo, type Station } from '@radioformer/core';
+	import { DIM_LABEL, GROUP_DIMS, isFiltering, matchesFilter, NO_FILTER, type GroupDim, type ListField, type RadioInfo, type Station } from '@radioformer/core';
 	import { toast } from 'svelte-sonner';
-	import { api, ApiError, type DirectoryStation } from '#lib/api.js';
+	import { api, ApiError } from '#lib/api.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import StationEditor, { type StationBody } from '#lib/components/app/StationEditor.svelte';
 	import StationFilters from '#lib/components/app/StationFilters.svelte';
-	import StationTree from '#lib/components/app/StationTree.svelte';
-	import TitleFormatEditor from '#lib/components/app/TitleFormatEditor.svelte';
+	import StationList, { type SortBy } from '#lib/components/app/StationList.svelte';
 	import { session } from '#lib/stores/session.svelte.js';
 
-	type Draft = Omit<Station, 'id'> & { id: number | null; tagsText: string };
-
-	const blank = (): Draft => ({
-		id: null,
-		name: '',
-		streamUrl: '',
-		logoId: null,
-		description: '',
-		country: '',
-		language: '',
-		tags: [],
-		tagsText: '',
-		transformer: 'none',
-		proxyMode: 'auto',
-		collection: '',
-		metadataSource: '',
-		titleTemplate: '',
-		directoryId: '',
-		location: ''
-	});
-	const toDraft = (s: Station): Draft => ({ ...s, tagsText: s.tags.join(', ') });
-
 	let stations = $state<Station[] | null>(null);
+	let radios = $state<RadioInfo[]>([]);
 	let filter = $state({ ...NO_FILTER });
 	const filtering = $derived(isFiltering(filter));
 	const shown = $derived(!stations ? [] : filtering ? stations.filter((s) => matchesFilter(s, filter)) : stations);
-	let draft = $state<Draft | null>(null);
+
+	// how the list is arranged
+	let level1 = $state<GroupDim | ''>('group');
+	let level2 = $state<GroupDim | ''>('');
+	let sortBy = $state<SortBy>('name');
+	let descending = $state(false);
+	const dims = $derived([level1, level2].filter((d, i, all): d is GroupDim => d !== '' && all.indexOf(d) === i));
+
+	let selected = $state<number[]>([]);
+	/** The station in the editor; `'new'` for a blank one. */
+	let editing = $state<Station | 'new' | null>(null);
 	let busy = $state(false);
-	let matches = $state<DirectoryStation[] | null>(null);
-	let searching = $state(false);
-	let radios = $state<RadioInfo[]>([]);
-	/** What the station's feed says now (previews can use it), loaded when a saved station with a feed is edited. */
-	let live = $state<NowPlaying | null>(null);
-	$effect(() => {
-		api.radios().then((r) => (radios = r)).catch(() => {});
-	});
 
 	const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong');
 
 	async function load() {
 		try {
 			stations = await api.stations();
+			if (editing && editing !== 'new') editing = stations.find((s) => s.id === (editing as Station).id) ?? null;
 		} catch (e) {
 			toast.error(message(e));
 		}
 	}
 	$effect(() => {
 		void load();
+		api.radios().then((r) => (radios = r)).catch(() => {});
 	});
 
-	function edit(s: Station | null) {
-		matches = null;
-		live = null;
-		draft = s ? toDraft(s) : blank();
-		if (s?.metadataSource) api.nowPlaying(s.id).then((np) => (live = np)).catch(() => {});
-	}
-
-	async function save(e: SubmitEvent) {
-		e.preventDefault();
-		if (!draft) return;
+	async function save(body: StationBody, id: number | null) {
 		busy = true;
-		const { id, tagsText, ...rest } = draft;
-		const body = { ...rest, tags: tagsText.split(',').map((t) => t.trim()).filter(Boolean) };
 		try {
 			if (id === null) await api.createStation(body);
 			else await api.updateStation(id, body);
 			toast.success('Saved');
-			draft = null;
+			editing = null;
 			await load();
 		} catch (err) {
 			toast.error(message(err));
@@ -88,37 +58,66 @@
 		}
 	}
 
-	async function moveStations(ids: number[], folder: string) {
+	async function remove(s: Station) {
+		if (!confirm(`Delete "${s.name}"? Presets on the radio that use it will stop playing.`)) return;
 		try {
-			const { changed } = await api.moveStations(ids, folder);
-			toast.success(`${changed} ${changed === 1 ? 'station' : 'stations'} moved ${folder ? `to "${normalizeFolder(folder)}"` : 'to the top level'}`);
+			await api.deleteStation(s.id);
+			if (editing && editing !== 'new' && editing.id === s.id) editing = null;
+			selected = selected.filter((x) => x !== s.id);
 			await load();
 		} catch (e) {
 			toast.error(message(e));
 		}
 	}
 
-	async function moveFolder(from: string, to: string) {
+	async function bulk(ids: number[], field: ListField, edit: { add?: string[]; remove?: string[]; set?: string[] }) {
 		try {
-			const { changed } = await api.moveFolder(from, to);
-			toast.success(`Folder "${from}" is now "${to}" (${changed} ${changed === 1 ? 'station' : 'stations'} changed)`);
+			const { changed } = await api.bulkEdit(ids, field, edit);
+			toast.success(changed === 0 ? 'Nothing to change' : `${changed} ${changed === 1 ? 'station' : 'stations'} changed`);
 			await load();
 		} catch (e) {
 			toast.error(message(e));
 		}
 	}
 
-	async function deleteFolder(path: string) {
+	async function renameGroup(from: string, to: string) {
 		try {
-			const { changed } = await api.deleteFolder(path);
-			toast.success(`Folder "${path}" deleted (${changed} ${changed === 1 ? 'station' : 'stations'} moved up)`);
+			const { changed } = await api.renameGroup(from, to);
+			toast.success(`Group "${from}" is now "${to}" (${changed} ${changed === 1 ? 'station' : 'stations'} changed)`);
 			await load();
 		} catch (e) {
 			toast.error(message(e));
 		}
 	}
 
-	/** Developer mode is a setting kept on the server (it also decides what the radio shows); a ?dev in the address shows the dev folders here only. */
+	async function deleteGroup(path: string) {
+		try {
+			const { changed } = await api.deleteGroup(path);
+			toast.success(`Group "${path}" deleted (${changed} ${changed === 1 ? 'station' : 'stations'} left it)`);
+			await load();
+		} catch (e) {
+			toast.error(message(e));
+		}
+	}
+
+	// ---- bulk edits of the ticked stations ----
+	let bulkField = $state<ListField>('tags');
+	let bulkValue = $state('');
+	const FIELDS: [ListField, string][] = [
+		['groups', 'Group'],
+		['countries', 'Country'],
+		['languages', 'Language'],
+		['tags', 'Tag'],
+		['locations', 'Location']
+	];
+	async function applyBulk(mode: 'add' | 'remove' | 'set') {
+		const values = bulkValue.split(bulkField === 'locations' ? ';' : ',').map((v) => v.trim()).filter(Boolean);
+		if (values.length === 0 && mode !== 'set') return toast.error('Type the value first');
+		await bulk(selected, bulkField, { [mode]: values });
+		bulkValue = '';
+	}
+
+	// ---- developer mode ----
 	let dev = $state(false);
 	let devFolders = $state<string[]>([]);
 	const devFromAddress = typeof window !== 'undefined' && (() => {
@@ -134,52 +133,20 @@
 	async function setDev(on: boolean) {
 		try {
 			dev = (await api.setSettings({ dev: on })).dev;
-			toast.success(on ? 'Developer mode is on: the radio now shows the dev folders' : 'Developer mode is off');
+			toast.success(on ? 'Developer mode is on: the radio now shows the dev groups' : 'Developer mode is off');
 		} catch (e) {
 			toast.error(message(e));
 		}
 	}
 
-	async function remove(s: Station) {
-		if (!confirm(`Delete "${s.name}"? Presets on the radio that use it will stop playing.`)) return;
-		try {
-			await api.deleteStation(s.id);
-			if (draft?.id === s.id) draft = null;
-			await load();
-		} catch (e) {
-			toast.error(message(e));
-		}
-	}
-
-	async function findCounterpart() {
-		if (!draft?.name.trim()) return toast.error('Give the station a name first');
-		searching = true;
-		try {
-			matches = await api.directorySearch(draft.name);
-			if (matches.length === 0) toast.info('Nothing with that name in the original directory');
-		} catch (e) {
-			toast.error(message(e));
-		} finally {
-			searching = false;
-		}
-	}
-
-	/** Take a station of the original directory as this station's counterpart: its id, and its place and genres where ours are empty. */
-	function useMatch(m: DirectoryStation) {
-		if (!draft) return;
-		draft.directoryId = m.id;
-		if (!draft.location) draft.location = m.location.slice(0, 100);
-		if (!draft.tagsText.trim() && m.format) draft.tagsText = m.format.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean).join(', ');
-		matches = null;
-	}
-
-	const taken = (id: string) => stations?.find((s) => s.directoryId === id && s.id !== draft?.id);
+	const selectClass = 'border-input bg-background h-9 rounded-md border px-2 text-sm';
+	const editingId = $derived(editing && editing !== 'new' ? editing.id : null);
 </script>
 
 <div class="mb-4 flex items-center gap-3">
 	<h1 class="text-2xl font-semibold">Stations</h1>
 	<div class="flex-1"></div>
-	{#if session.admin}<Button onclick={() => edit(null)}>Add station</Button>{/if}
+	{#if session.admin}<Button onclick={() => (editing = 'new')}>Add station</Button>{/if}
 </div>
 
 {#if !session.admin}
@@ -190,82 +157,88 @@
 		<span>
 			Developer mode
 			<span class="text-muted-foreground block text-xs">
-				Shows the folders for development ({devFolders.join(', ') || 'none'}) here and on the radio, where "Station list" then opens onto "Radio stations" next to them. Opening this page with <code>?dev</code> shows them here only.
+				Shows the groups for development ({devFolders.join(', ') || 'none'}) here and on the radio, where "Station list" then opens onto "Radio stations" next to them. Opening this page with <code>?dev</code> shows them here only.
 			</span>
 		</span>
 	</label>
 {/if}
 
-{#if draft}
-	<Card.Root class="mb-6">
-		<Card.Header><Card.Title>{draft.id === null ? 'New station' : `Edit ${draft.name}`}</Card.Title></Card.Header>
-		<Card.Content>
-			<form class="grid gap-3 sm:grid-cols-2" onsubmit={save}>
-				<div><Label for="name">Name</Label><Input id="name" required bind:value={draft.name} /></div>
-				<div><Label for="url">Stream address</Label><Input id="url" required type="url" bind:value={draft.streamUrl} /></div>
-				<div><Label for="collection">Folder on the radio</Label><Input id="collection" bind:value={draft.collection} /></div>
-				<div><Label for="description">Description</Label><Input id="description" bind:value={draft.description} /></div>
-				<div><Label for="country">Country (2 letters, e.g. GB)</Label><Input id="country" maxlength={2} bind:value={draft.country} /></div>
-				<div><Label for="location">Location</Label><Input id="location" placeholder="United Kingdom > England" bind:value={draft.location} /></div>
-				<div><Label for="language">Language</Label><Input id="language" bind:value={draft.language} /></div>
-				<div class="sm:col-span-2"><Label for="tags">Tags (comma separated)</Label><Input id="tags" bind:value={draft.tagsText} /></div>
-				<div>
-					<Label for="proxy">How the radio gets the audio</Label>
-					<select id="proxy" class="h-9 w-full rounded-md border bg-background px-2 text-sm" bind:value={draft.proxyMode}>
-						<option value="auto">Automatic</option>
-						<option value="direct">Directly from the stream</option>
-						<option value="proxy">Through Radioformer</option>
+<div class="grid gap-4 {editing ? 'lg:grid-cols-[minmax(0,1fr)_28rem]' : ''}">
+	<div class="min-w-0">
+		{#if stations === null}
+			<Skeleton class="h-32 w-full" />
+		{:else}
+			<div class="mb-3 flex flex-wrap items-center gap-2 rounded-md border p-3" role="group" aria-label="How the list is arranged">
+				<label class="flex items-center gap-1 text-sm">Group by
+					<select class={selectClass} bind:value={level1} aria-label="First level of grouping">
+						<option value="">Nothing (flat list)</option>
+						{#each GROUP_DIMS as d (d)}<option value={d}>{DIM_LABEL[d]}</option>{/each}
 					</select>
-				</div>
-				<div>
-					<Label for="transformer">Title clean-up</Label>
-					<select id="transformer" class="h-9 w-full rounded-md border bg-background px-2 text-sm" bind:value={draft.transformer}>
-						<option value="none">None</option>
-						<option value="dalet-xml">Dalet XML titles</option>
+				</label>
+				{#if level1}
+					<label class="flex items-center gap-1 text-sm">then
+						<select class={selectClass} bind:value={level2} aria-label="Second level of grouping">
+							<option value="">Nothing</option>
+							{#each GROUP_DIMS.filter((d) => d !== level1) as d (d)}<option value={d}>{DIM_LABEL[d]}</option>{/each}
+						</select>
+					</label>
+				{/if}
+				<label class="ml-auto flex items-center gap-1 text-sm">Sort by
+					<select class={selectClass} bind:value={sortBy} aria-label="Sort stations by">
+						<option value="name">Name</option>
+						<option value="country">Country</option>
+						<option value="language">Language</option>
+						<option value="location">Location</option>
+						<option value="newest">Newest added</option>
 					</select>
-				</div>
-				<div><Label for="source">Metadata source (radiofrance:7, bbc:bbc_6music, or script:10 for a hand-written test)</Label><Input id="source" bind:value={draft.metadataSource} /></div>
-				<div class="sm:col-span-2">
-					<TitleFormatEditor bind:value={draft.titleTemplate} stationName={draft.name} image={draft.logoId ? `/logo/${draft.logoId}.png` : ''} live={live} radios={radios} source={draft.metadataSource} />
-				</div>
-				<div class="sm:col-span-2 rounded-md border p-3">
-					<Label for="dirid">Id in the radio's original directory</Label>
-					<div class="flex gap-2">
-						<Input id="dirid" placeholder="empty: none" bind:value={draft.directoryId} />
-						<Button type="button" variant="outline" disabled={searching} onclick={findCounterpart}>{searching ? 'Searching…' : 'Find by name'}</Button>
-					</div>
-					<p class="mt-1 text-xs text-muted-foreground">With the same id, the radio can fall back to the original station if Radioformer is ever unreachable.</p>
-					{#if matches && matches.length > 0}
-						<ul class="mt-2 flex max-h-64 flex-col gap-1 overflow-auto">
-							{#each matches as m (m.id)}
-								<li class="flex items-center gap-2 text-sm">
-									{#if m.logo}<img src={m.logo} alt="" class="size-8 rounded" loading="lazy" />{/if}
-									<span class="flex-1">{m.name} <span class="text-muted-foreground">{m.format} · {m.location}</span></span>
-									{#if taken(m.id)}
-										<span class="text-xs text-muted-foreground">used by {taken(m.id)?.name}</span>
-									{:else if draft}
-										<Button type="button" size="sm" variant="outline" onclick={() => useMatch(m)}>Use</Button>
-									{/if}
-								</li>
-							{/each}
-						</ul>
-					{/if}
-				</div>
-				<div class="flex gap-2 sm:col-span-2">
-					<Button type="submit" disabled={busy}>Save</Button>
-					<Button type="button" variant="ghost" onclick={() => (draft = null)}>Cancel</Button>
-				</div>
-			</form>
-		</Card.Content>
-	</Card.Root>
-{/if}
+				</label>
+				<Button type="button" size="sm" variant="outline" aria-pressed={descending} onclick={() => (descending = !descending)}>{descending ? '↓ Descending' : '↑ Ascending'}</Button>
+			</div>
 
-{#if stations === null}
-	<Skeleton class="h-32 w-full" />
-{:else}
-	<StationFilters {stations} bind:filter matching={shown.length} />
-	{#if filtering && shown.length === 0}
-		<p class="text-muted-foreground mb-3 text-sm">No station matches this filter.</p>
+			<StationFilters {stations} bind:filter matching={shown.length} />
+
+			{#if session.admin && selected.length > 0}
+				<div class="bg-muted sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-md border p-2" role="status">
+					<span class="text-sm font-medium">{selected.length} selected</span>
+					<select class={selectClass} bind:value={bulkField} aria-label="What to change">
+						{#each FIELDS as [f, label] (f)}<option value={f}>{label}</option>{/each}
+					</select>
+					<Input class="max-w-48 min-w-32 flex-1" placeholder={bulkField === 'locations' ? 'place; place' : 'value, value'} aria-label="Values" bind:value={bulkValue} />
+					<Button type="button" size="sm" onclick={() => applyBulk('add')}>Add</Button>
+					<Button type="button" size="sm" variant="outline" onclick={() => applyBulk('remove')}>Remove</Button>
+					<Button type="button" size="sm" variant="outline" title="Replace everything in this list with the value (empty clears it)" onclick={() => applyBulk('set')}>Set</Button>
+					<Button type="button" size="sm" variant="ghost" onclick={() => (selected = [])}>Clear</Button>
+				</div>
+			{/if}
+
+			{#if filtering && shown.length === 0}
+				<p class="text-muted-foreground mb-3 text-sm">No station matches this filter.</p>
+			{/if}
+			<StationList
+				stations={shown}
+				{dims}
+				{sortBy}
+				{descending}
+				{filtering}
+				admin={session.admin}
+				{devFolders}
+				showDev={dev || devFromAddress}
+				bind:selected
+				{editingId}
+				onedit={(s) => (editing = s)}
+				ondelete={remove}
+				onbulk={bulk}
+				onrenamegroup={renameGroup}
+				ondeletegroup={deleteGroup}
+			/>
+		{/if}
+	</div>
+
+	{#if editing && stations}
+		<aside class="min-w-0 lg:sticky lg:top-4 lg:self-start" aria-label="Station editor">
+			{#key editing === 'new' ? 'new' : editing.id}
+				<StationEditor station={editing === 'new' ? null : editing} {stations} {radios} {busy} onsave={save} oncancel={() => (editing = null)} />
+			{/key}
+		</aside>
 	{/if}
-	<StationTree stations={shown} {filtering} admin={session.admin} {devFolders} showDev={dev || devFromAddress} onedit={edit} ondelete={remove} onmovestations={moveStations} onmovefolder={moveFolder} ondeletefolder={deleteFolder} />
-{/if}
+</div>

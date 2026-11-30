@@ -1,5 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { isInside, movedFolderPath, normalizeFolder, Station, type LibraryReader } from '@radioformer/core';
+import { editList, isInside, movedFolderPath, normalizeFolder, normalizeStation, Station, type LibraryReader, type ListField, NewStation } from '@radioformer/core';
+
+export { NewStation };
 
 interface Row {
   id: number;
@@ -7,16 +9,16 @@ interface Row {
   stream_url: string;
   logo_id: number | null;
   description: string;
-  country: string;
-  language: string;
+  countries: string;
+  languages: string;
+  locations: string;
   tags: string;
   transformer: string;
   proxy_mode: string;
-  collection: string;
+  station_groups: string;
   metadata_source: string;
   title_template: string;
   directory_id: string;
-  location: string;
 }
 
 const toStation = (r: Row): Station =>
@@ -26,20 +28,20 @@ const toStation = (r: Row): Station =>
     streamUrl: r.stream_url,
     logoId: r.logo_id,
     description: r.description,
-    country: r.country,
-    language: r.language,
+    countries: JSON.parse(r.countries) as string[],
+    languages: JSON.parse(r.languages) as string[],
+    locations: JSON.parse(r.locations) as string[],
     tags: JSON.parse(r.tags) as string[],
     transformer: r.transformer,
     proxyMode: r.proxy_mode,
-    collection: r.collection,
+    groups: JSON.parse(r.station_groups) as string[],
     metadataSource: r.metadata_source,
     titleTemplate: r.title_template,
     directoryId: r.directory_id,
-    location: r.location,
   });
 
-export type NewStation = Omit<Station, 'id'>;
-export const NewStation = Station.omit({ id: true });
+/** The column that holds each list. */
+const COLUMN: Record<ListField, string> = { countries: 'countries', languages: 'languages', locations: 'locations', tags: 'tags', groups: 'station_groups' };
 
 export interface RadioRow {
   id: number;
@@ -70,13 +72,8 @@ export class SqliteLibrary implements LibraryReader {
     this.#db = db;
   }
 
-  listStations(collection?: string): Station[] {
-    const rows = (
-      collection === undefined
-        ? this.#db.prepare('SELECT * FROM station ORDER BY name COLLATE NOCASE')
-        : this.#db.prepare('SELECT * FROM station WHERE collection = ? ORDER BY name COLLATE NOCASE')
-    ).all(...(collection === undefined ? [] : [collection])) as unknown as Row[];
-    return rows.map(toStation);
+  listStations(): Station[] {
+    return (this.#db.prepare('SELECT * FROM station ORDER BY name COLLATE NOCASE').all() as unknown as Row[]).map(toStation);
   }
 
   getStation(id: number): Station | null {
@@ -90,68 +87,72 @@ export class SqliteLibrary implements LibraryReader {
     return row ? toStation(row) : null;
   }
 
-  listCollections(): string[] {
-    const rows = this.#db
-      .prepare("SELECT DISTINCT collection FROM station WHERE collection <> '' ORDER BY collection COLLATE NOCASE")
-      .all() as unknown as { collection: string }[];
-    return rows.map((r) => r.collection);
-  }
-
-  createStation(s: NewStation): Station {
+  createStation(input: NewStation): Station {
+    const s = normalizeStation(input);
     const res = this.#db
       .prepare(
-        `INSERT INTO station (name, stream_url, logo_id, description, country, language, tags, transformer, proxy_mode, collection, metadata_source, title_template, directory_id, location)
+        `INSERT INTO station (name, stream_url, logo_id, description, countries, languages, locations, tags, transformer, proxy_mode, station_groups, metadata_source, title_template, directory_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(s.name, s.streamUrl, s.logoId, s.description, s.country, s.language, JSON.stringify(s.tags), s.transformer, s.proxyMode, normalizeFolder(s.collection), s.metadataSource, s.titleTemplate, s.directoryId, s.location);
+      .run(s.name, s.streamUrl, s.logoId, s.description, JSON.stringify(s.countries), JSON.stringify(s.languages), JSON.stringify(s.locations), JSON.stringify(s.tags), s.transformer, s.proxyMode, JSON.stringify(s.groups), s.metadataSource, s.titleTemplate, s.directoryId);
     return this.getStation(Number(res.lastInsertRowid))!;
   }
 
-  updateStation(id: number, s: NewStation): Station | null {
+  updateStation(id: number, input: NewStation): Station | null {
+    const s = normalizeStation(input);
     const res = this.#db
       .prepare(
-        `UPDATE station SET name=?, stream_url=?, logo_id=?, description=?, country=?, language=?, tags=?, transformer=?, proxy_mode=?, collection=?, metadata_source=?, title_template=?, directory_id=?, location=? WHERE id=?`,
+        `UPDATE station SET name=?, stream_url=?, logo_id=?, description=?, countries=?, languages=?, locations=?, tags=?, transformer=?, proxy_mode=?, station_groups=?, metadata_source=?, title_template=?, directory_id=? WHERE id=?`,
       )
-      .run(s.name, s.streamUrl, s.logoId, s.description, s.country, s.language, JSON.stringify(s.tags), s.transformer, s.proxyMode, normalizeFolder(s.collection), s.metadataSource, s.titleTemplate, s.directoryId, s.location, id);
+      .run(s.name, s.streamUrl, s.logoId, s.description, JSON.stringify(s.countries), JSON.stringify(s.languages), JSON.stringify(s.locations), JSON.stringify(s.tags), s.transformer, s.proxyMode, JSON.stringify(s.groups), s.metadataSource, s.titleTemplate, s.directoryId, id);
     return res.changes > 0 ? this.getStation(id) : null;
   }
 
-  /** Puts the stations in a folder (empty for none); returns how many were changed. */
-  setCollection(ids: number[], folder: string): number {
-    const target = normalizeFolder(folder);
-    const set = this.#db.prepare('UPDATE station SET collection = ? WHERE id = ?');
+  /** Adds and removes values of one list on several stations (or replaces the list with `set`); returns how many stations changed. */
+  editStations(ids: number[], field: ListField, edit: { add?: string[] | undefined; remove?: string[] | undefined; set?: string[] | undefined }): number {
+    const write = this.#db.prepare(`UPDATE station SET ${COLUMN[field]} = ? WHERE id = ?`);
     let changed = 0;
-    for (const id of ids) changed += Number(set.run(target, id).changes);
+    for (const id of ids) {
+      const s = this.getStation(id);
+      if (!s) continue;
+      const before = s[field];
+      const after = normalizeStation({ ...s, [field]: editList(before, edit) })[field];
+      if (JSON.stringify(before) !== JSON.stringify(after)) {
+        write.run(JSON.stringify(after), id);
+        changed++;
+      }
+    }
     return changed;
   }
 
-  /** Moves or renames a folder: every station in it, or in a folder below it, gets the new path. Returns how many stations changed. */
-  moveFolder(from: string, to: string): number {
+  /** Rewrites the groups of every station with `fn` (a group is dropped when it maps to nothing); returns how many stations changed. */
+  #mapGroups(fn: (path: string) => string): number {
+    const write = this.#db.prepare('UPDATE station SET station_groups = ? WHERE id = ?');
+    let changed = 0;
+    for (const s of this.listStations()) {
+      const after = normalizeStation({ ...s, groups: s.groups.map(fn) }).groups;
+      if (JSON.stringify(after) !== JSON.stringify(s.groups)) {
+        write.run(JSON.stringify(after), s.id);
+        changed++;
+      }
+    }
+    return changed;
+  }
+
+  /** Moves or renames a group: it and every group below it get the new path. */
+  renameGroup(from: string, to: string): number {
     const source = normalizeFolder(from);
     if (!source) return 0;
-    const rows = this.#db.prepare('SELECT id, collection FROM station').all() as unknown as { id: number; collection: string }[];
-    const set = this.#db.prepare('UPDATE station SET collection = ? WHERE id = ?');
-    let changed = 0;
-    for (const r of rows) {
-      if (!isInside(r.collection, source)) continue;
-      changed += Number(set.run(movedFolderPath(r.collection, source, normalizeFolder(to)), r.id).changes);
-    }
-    return changed;
+    const target = normalizeFolder(to);
+    return this.#mapGroups((g) => (isInside(g, source) ? movedFolderPath(g, source, target) : g));
   }
 
-  /** Deletes a folder without deleting what is in it: its stations and sub-folders move up into the folder's parent. Returns how many stations changed. */
-  dissolveFolder(path: string): number {
-    const folder = normalizeFolder(path);
-    if (!folder) return 0;
-    const parent = folder.includes('/') ? folder.slice(0, folder.lastIndexOf('/')) : '';
-    const rows = this.#db.prepare('SELECT id, collection FROM station').all() as unknown as { id: number; collection: string }[];
-    const set = this.#db.prepare('UPDATE station SET collection = ? WHERE id = ?');
-    let changed = 0;
-    for (const r of rows) {
-      if (!isInside(r.collection, folder)) continue;
-      changed += Number(set.run(normalizeFolder(parent + r.collection.slice(folder.length)), r.id).changes);
-    }
-    return changed;
+  /** Deletes a group without deleting the stations: they leave it, and groups below it move up into its parent. */
+  dissolveGroup(path: string): number {
+    const group = normalizeFolder(path);
+    if (!group) return 0;
+    const parent = group.includes('/') ? group.slice(0, group.lastIndexOf('/')) : '';
+    return this.#mapGroups((g) => (isInside(g, group) ? normalizeFolder(parent + g.slice(group.length)) : g));
   }
 
   getSetting(key: string): string | null {

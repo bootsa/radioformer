@@ -33,8 +33,11 @@ test('stations can be created, read, changed and deleted with the token', async 
   const id = created.json().id as number;
   assert.equal(id, 1000);
   assert.equal((await app.inject('/api/v1/stations')).json().length, 1);
-  const put = await app.inject({ method: 'PUT', url: `/api/v1/stations/${id}`, headers: auth, payload: { name: 'FIP Radio', streamUrl: 'https://icecast.radiofrance.fr/fip-hifi.aac', collection: 'France' } });
-  assert.equal(put.json().collection, 'France');
+  const put = await app.inject({ method: 'PUT', url: `/api/v1/stations/${id}`, headers: auth, payload: { name: 'FIP Radio', streamUrl: 'https://icecast.radiofrance.fr/fip-hifi.aac', groups: ['France'] } });
+  assert.deepEqual(put.json().groups, ['France']);
+  // the older single-value fields are still accepted, as one-item lists
+  const old = await app.inject({ method: 'PUT', url: `/api/v1/stations/${id}`, headers: auth, payload: { name: 'FIP', streamUrl: 'https://icecast.radiofrance.fr/fip-hifi.aac', country: 'fr', language: 'FR', collection: ' Radio France ' } });
+  assert.deepEqual([old.json().countries, old.json().languages, old.json().groups], [['FR'], ['fr'], ['Radio France']]);
   assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/stations/${id}`, headers: auth })).statusCode, 204);
   assert.equal((await app.inject(`/api/v1/stations/${id}`)).statusCode, 404);
   await app.close();
@@ -60,7 +63,7 @@ test('invalid stations are rejected', async () => {
 
 test('a radio can log in, browse and fetch a station, and is remembered', async () => {
   const { app, library } = await setup();
-  library.createStation({ name: 'FIP', streamUrl: 'https://icecast.radiofrance.fr/fip-hifi.aac', logoId: null, description: '', country: '', language: '', tags: [], transformer: 'none', proxyMode: 'auto', collection: '', metadataSource: '', titleTemplate: '', directoryId: '', location: '' });
+  library.createStation({ name: 'FIP', streamUrl: 'https://icecast.radiofrance.fr/fip-hifi.aac', logoId: null, description: '', countries: [], languages: [], tags: [], transformer: 'none', proxyMode: 'auto', groups: [], metadataSource: '', titleTemplate: '', directoryId: '', locations: [] });
   const host = { host: 'radio.wifiradiofrontier.com' };
   const login = await app.inject({ url: '/setupapp/Roberts/asp/BrowseXML/loginXML.asp?token=0', headers: host });
   assert.equal(login.body, '<EncryptedToken>3a3f5ac48a1dab4e</EncryptedToken>');
@@ -78,7 +81,7 @@ test('a radio can log in, browse and fetch a station, and is remembered', async 
 
 test('a station with a transformer is played through our proxy', async () => {
   const { app, library } = await setup();
-  library.createStation({ name: 'M80', streamUrl: 'https://stream-icy.bauermedia.pt/m80.aac', logoId: null, description: '', country: '', language: '', tags: [], transformer: 'dalet-xml', proxyMode: 'auto', collection: '', metadataSource: '', titleTemplate: '', directoryId: '', location: '' });
+  library.createStation({ name: 'M80', streamUrl: 'https://stream-icy.bauermedia.pt/m80.aac', logoId: null, description: '', countries: [], languages: [], tags: [], transformer: 'dalet-xml', proxyMode: 'auto', groups: [], metadataSource: '', titleTemplate: '', directoryId: '', locations: [] });
   const detail = await app.inject({ url: `/?sSearchtype=3&Search=1000&mac=${MAC}`, headers: { host: 'radio.test:8080' } });
   assert.match(detail.body, /<StationUrl>http:\/\/radio\.test:8080\/s\/1000<\/StationUrl>/);
   await app.close();
@@ -112,7 +115,7 @@ function fakeIcecast(): Promise<{ port: number; close: () => void }> {
 test('the stream proxy cleans titles for radios that ask for metadata', async () => {
   const fake = await fakeIcecast();
   const { app, library } = await setup({ ALLOW_PRIVATE_UPSTREAMS: true } as never);
-  library.createStation({ name: 'Test', streamUrl: `http://127.0.0.1:${fake.port}/live`, logoId: null, description: '', country: '', language: '', tags: [], transformer: 'dalet-xml', proxyMode: 'proxy', collection: '', metadataSource: '', titleTemplate: '', directoryId: '', location: '' });
+  library.createStation({ name: 'Test', streamUrl: `http://127.0.0.1:${fake.port}/live`, logoId: null, description: '', countries: [], languages: [], tags: [], transformer: 'dalet-xml', proxyMode: 'proxy', groups: [], metadataSource: '', titleTemplate: '', directoryId: '', locations: [] });
   const res = await app.inject({ url: '/s/1000', headers: { 'icy-metadata': '1' } });
   assert.equal(res.statusCode, 200);
   assert.equal(res.headers['icy-metaint'], '32');
@@ -127,7 +130,7 @@ test('the stream proxy cleans titles for radios that ask for metadata', async ()
 test('the stream proxy refuses private upstreams by default', async () => {
   const fake = await fakeIcecast();
   const { app, library } = await setup();
-  library.createStation({ name: 'Local', streamUrl: `http://127.0.0.1:${fake.port}/live`, logoId: null, description: '', country: '', language: '', tags: [], transformer: 'none', proxyMode: 'proxy', collection: '', metadataSource: '', titleTemplate: '', directoryId: '', location: '' });
+  library.createStation({ name: 'Local', streamUrl: `http://127.0.0.1:${fake.port}/live`, logoId: null, description: '', countries: [], languages: [], tags: [], transformer: 'none', proxyMode: 'proxy', groups: [], metadataSource: '', titleTemplate: '', directoryId: '', locations: [] });
   assert.equal((await app.inject('/s/1000')).statusCode, 502);
   assert.equal((await app.inject('/s/4242')).statusCode, 404);
   fake.close();
@@ -146,8 +149,8 @@ test('Radio-API station lists can be imported', async () => {
   });
   assert.equal(res.json().imported, 2);
   assert.equal(res.json().skipped.length, 1);
-  const list = (await app.inject('/api/v1/stations')).json() as { name: string; collection: string; proxyMode: string }[];
-  assert.equal(list.find((s) => s.name === 'NDR Info')?.collection, 'Nachrichten');
+  const list = (await app.inject('/api/v1/stations')).json() as { name: string; groups: string[]; proxyMode: string }[];
+  assert.deepEqual(list.find((s) => s.name === 'NDR Info')?.groups, ['Nachrichten']);
   assert.equal(list.find((s) => s.name === 'Needs proxy')?.proxyMode, 'proxy');
   await app.close();
 });
@@ -158,7 +161,7 @@ test('a station logo is fetched, resized, stored and served, and the radio is to
   const img = http.createServer((_q, res) => res.writeHead(200, { 'Content-Type': 'image/svg+xml' }).end('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><circle cx="150" cy="150" r="100" fill="#c33"/></svg>'));
   await new Promise<void>((r) => img.listen(0, '127.0.0.1', r));
   const { app, library } = await setup({ ALLOW_PRIVATE_UPSTREAMS: true } as never);
-  library.createStation({ name: 'FIP', streamUrl: 'http://x/y', logoId: null, description: '', country: '', language: '', tags: [], transformer: 'none', proxyMode: 'direct', collection: '', metadataSource: '', titleTemplate: '', directoryId: '', location: '' });
+  library.createStation({ name: 'FIP', streamUrl: 'http://x/y', logoId: null, description: '', countries: [], languages: [], tags: [], transformer: 'none', proxyMode: 'direct', groups: [], metadataSource: '', titleTemplate: '', directoryId: '', locations: [] });
   try {
     const res = await app.inject({ method: 'POST', url: '/api/v1/stations/1000/logo', headers: auth, payload: { url: `http://127.0.0.1:${(img.address() as net.AddressInfo).port}/logo.svg` } });
     assert.equal(res.statusCode, 200);
@@ -202,7 +205,7 @@ test('a station with a metadata source gets its title injected into a stream tha
   const metadata = new MetadataHub({ providers: { fake: { fetch: async () => ({ title: 'Ana - Song', track: null, programme: null, previous: [], next: null, fetchedAt: 0 }) } } });
   const library = new SqliteLibrary(openDb(':memory:'));
   const app = await buildApp({ WEB_DIR: '/x', LOG_LEVEL: 'silent', ADMIN_TOKEN: TOKEN, ALLOW_PRIVATE_UPSTREAMS: true, MAX_STREAMS: 2 } as Parameters<typeof buildApp>[0], library, { metadata });
-  library.createStation({ name: 'FIP', streamUrl: `http://127.0.0.1:${fake.port}/live`, logoId: null, description: '', country: '', language: '', tags: [], transformer: 'none', proxyMode: 'auto', collection: '', metadataSource: 'fake:7', titleTemplate: '', directoryId: '', location: '' });
+  library.createStation({ name: 'FIP', streamUrl: `http://127.0.0.1:${fake.port}/live`, logoId: null, description: '', countries: [], languages: [], tags: [], transformer: 'none', proxyMode: 'auto', groups: [], metadataSource: 'fake:7', titleTemplate: '', directoryId: '', locations: [] });
   try {
   const res = await app.inject({ url: '/s/1000', headers: { 'icy-metadata': '1' } });
   assert.equal(res.headers['icy-metaint'], '16000');
@@ -243,7 +246,7 @@ test('a script station sends its own text, as written, and a normal station has 
   const metadata = new MetadataHub({ providers: { fake: { fetch: async () => ({ title: 'Ana “Song” – live', track: null, programme: null, previous: [], next: null, fetchedAt: 0 }) } } });
   const library = new SqliteLibrary(openDb(':memory:'));
   const app = await buildApp({ WEB_DIR: '/x', LOG_LEVEL: 'silent', ADMIN_TOKEN: TOKEN, ALLOW_PRIVATE_UPSTREAMS: true, MAX_STREAMS: 4 } as Parameters<typeof buildApp>[0], library, { metadata });
-  const base = { logoId: null, description: '', country: '', language: '', tags: [], transformer: 'none' as const, proxyMode: 'auto' as const, collection: '', directoryId: '', location: '' };
+  const base = { logoId: null, description: '', countries: [], languages: [], tags: [], transformer: 'none' as const, proxyMode: 'auto' as const, groups: [], directoryId: '', locations: [] };
   library.createStation({ ...base, name: 'Script', streamUrl: `http://127.0.0.1:${fake.port}/live`, metadataSource: 'script:10', titleTemplate: 'One “raw”\\nline two\\u2028x' });
   library.createStation({ ...base, name: 'Feed', streamUrl: `http://127.0.0.1:${fake.port}/live`, metadataSource: 'fake:1', titleTemplate: '' });
   try {
@@ -261,34 +264,44 @@ test('a script station sends its own text, as written, and a normal station has 
   }
 });
 
-test('folders: stations and whole folders are moved, nesting is allowed, and developer mode is a setting', async () => {
+test('groups: bulk edits of any list, whole groups renamed and deleted, and developer mode is a setting', async () => {
   const { app, library } = await setup();
-  const base = { logoId: null, description: '', country: '', language: '', tags: [], transformer: 'none' as const, proxyMode: 'direct' as const, metadataSource: '', titleTemplate: '', directoryId: '', location: '' };
-  const mk = (name: string, collection: string) => library.createStation({ ...base, name, streamUrl: `http://x/${name}`, collection });
-  const a = mk('A', 'UK/BBC');
-  const b = mk('B', 'UK');
-  const c = mk('C', '');
-  const t = mk('T', 'TESTS');
+  const base = { logoId: null, description: '', languages: [], tags: [], transformer: 'none' as const, proxyMode: 'direct' as const, metadataSource: '', titleTemplate: '', directoryId: '', locations: [] };
+  const mk = (name: string, groups: string[], countries: string[] = []) => library.createStation({ ...base, name, streamUrl: `http://x/${name}`, groups, countries });
+  const a = mk('A', ['UK/BBC'], ['GB']);
+  const b = mk('B', ['UK']);
+  const c = mk('C', []);
+  const t = mk('T', ['TESTS']);
+  const post = (url: string, payload: unknown, headers: Record<string, string> | undefined = auth) => app.inject({ method: 'POST', url, headers, payload: payload as object });
   try {
-    const denied = await app.inject({ method: 'POST', url: '/api/v1/stations/move', payload: { ids: [c.id], folder: 'X' } });
-    assert.equal(denied.statusCode, 401);
-    const moved = await app.inject({ method: 'POST', url: '/api/v1/stations/move', headers: auth, payload: { ids: [b.id, c.id], folder: ' World / Europe ' } });
-    assert.equal(moved.json().changed, 2);
-    assert.equal(library.getStation(c.id)?.collection, 'World/Europe');
-    const folder = await app.inject({ method: 'POST', url: '/api/v1/folders/move', headers: auth, payload: { from: 'UK', to: 'World/Europe/UK' } });
-    assert.equal(folder.json().changed, 1); // only A is under UK now (B went to World/Europe)
-    assert.equal(library.getStation(a.id)?.collection, 'World/Europe/UK/BBC');
-    const del = await app.inject({ method: 'POST', url: '/api/v1/folders/delete', headers: auth, payload: { path: 'World/Europe/UK' } });
-    assert.equal(del.json().changed, 1); // its stations move up into World/Europe, sub-folders with them
-    assert.equal(library.getStation(a.id)?.collection, 'World/Europe/BBC');
-    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/folders/delete', headers: auth, payload: { path: ' / ' } })).statusCode, 400);
-    const top = await app.inject({ method: 'POST', url: '/api/v1/folders/delete', headers: auth, payload: { path: 'World' } });
-    assert.equal(top.json().changed, 3);
-    assert.equal(library.getStation(c.id)?.collection, 'Europe');
-    assert.equal(library.getStation(a.id)?.collection, 'Europe/BBC');
-    await app.inject({ method: 'POST', url: '/api/v1/folders/move', headers: auth, payload: { from: 'Europe', to: 'World/Europe' } });
-    const loop = await app.inject({ method: 'POST', url: '/api/v1/folders/move', headers: auth, payload: { from: 'World', to: 'World/Europe/Inner' } });
-    assert.equal(loop.statusCode, 400);
+    assert.equal((await post('/api/v1/stations/bulk', { ids: [c.id], field: 'tags', add: ['x'] }, {})).statusCode, 401);
+    // add and remove on several stations at once; a station that already has the value is not counted
+    const tags = await post('/api/v1/stations/bulk', { ids: [a.id, b.id, c.id], field: 'tags', add: [' Pop ', 'news'] });
+    assert.equal(tags.json().changed, 3);
+    assert.deepEqual(library.getStation(a.id)?.tags, ['pop', 'news']);
+    assert.equal((await post('/api/v1/stations/bulk', { ids: [a.id], field: 'tags', add: ['pop'] })).json().changed, 0);
+    await post('/api/v1/stations/bulk', { ids: [a.id, b.id], field: 'tags', remove: ['news'] });
+    assert.deepEqual(library.getStation(b.id)?.tags, ['pop']);
+    // a station can have several countries and several groups
+    await post('/api/v1/stations/bulk', { ids: [b.id], field: 'countries', add: ['gb', 'ie'] });
+    assert.deepEqual(library.getStation(b.id)?.countries, ['GB', 'IE']);
+    await post('/api/v1/stations/bulk', { ids: [b.id, c.id], field: 'groups', add: [' World / Europe '] });
+    assert.deepEqual(library.getStation(b.id)?.groups, ['UK', 'World/Europe']);
+    assert.deepEqual(library.getStation(c.id)?.groups, ['World/Europe']);
+    await post('/api/v1/stations/bulk', { ids: [c.id], field: 'groups', set: ['Solo'] });
+    assert.deepEqual(library.getStation(c.id)?.groups, ['Solo']);
+    assert.equal((await post('/api/v1/stations/bulk', { ids: [c.id], field: 'nonsense', add: ['x'] })).statusCode, 400);
+    // groups move and nest
+    const rename = await post('/api/v1/groups/rename', { from: 'UK', to: 'World/Europe/UK' });
+    assert.equal(rename.json().changed, 2); // A (UK/BBC) and B (UK)
+    assert.deepEqual(library.getStation(a.id)?.groups, ['World/Europe/UK/BBC']);
+    assert.deepEqual(library.getStation(b.id)?.groups, ['World/Europe/UK', 'World/Europe']);
+    const del = await post('/api/v1/groups/delete', { path: 'World/Europe/UK' });
+    assert.equal(del.json().changed, 2); // the stations stay; sub-groups move up
+    assert.deepEqual(library.getStation(a.id)?.groups, ['World/Europe/BBC']);
+    assert.deepEqual(library.getStation(b.id)?.groups, ['World/Europe']); // it was already in the parent: no repeat
+    assert.equal((await post('/api/v1/groups/delete', { path: ' / ' })).statusCode, 400);
+    assert.equal((await post('/api/v1/groups/rename', { from: 'World', to: 'World/Europe/Inner' })).statusCode, 400);
     // the radio: TESTS only in developer mode
     const first = await app.inject({ url: `/?go=initial&mac=${MAC}`, headers: { host: 'radio.test' } });
     assert.match(first.body, /<Title>World<\/Title>/);
@@ -299,7 +312,7 @@ test('folders: stations and whole folders are moved, nesting is allowed, and dev
     const dev = await app.inject({ url: `/?go=initial&mac=${MAC}`, headers: { host: 'radio.test' } });
     assert.match(dev.body, /<Title>Radio stations<\/Title>/);
     assert.match(dev.body, /<Title>TESTS<\/Title>/);
-    assert.equal(library.getStation(t.id)?.collection, 'TESTS');
+    assert.deepEqual(library.getStation(t.id)?.groups, ['TESTS']);
   } finally {
     await app.close();
   }

@@ -61,6 +61,17 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE station ADD COLUMN location TEXT NOT NULL DEFAULT '';
   `,
+  `
+  ALTER TABLE station ADD COLUMN countries TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE station ADD COLUMN languages TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE station ADD COLUMN locations TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE station ADD COLUMN station_groups TEXT NOT NULL DEFAULT '[]';
+  UPDATE station SET
+    countries = CASE WHEN country <> '' THEN json_array(upper(country)) ELSE '[]' END,
+    languages = CASE WHEN language <> '' THEN json_array(lower(language)) ELSE '[]' END,
+    locations = CASE WHEN location <> '' THEN json_array(location) ELSE '[]' END,
+    station_groups = CASE WHEN collection <> '' THEN json_array(collection) ELSE '[]' END;
+  `,
 ];
 
 export function openDb(file: string): DatabaseSync {

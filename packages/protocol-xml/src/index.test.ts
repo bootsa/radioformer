@@ -9,10 +9,9 @@ const stations: Station[] = [
   Station.parse({ id: 1001, name: 'M80', streamUrl: 'https://stream-icy.bauermedia.pt/m80.aac', collection: 'Portugal' }),
 ];
 const library: LibraryReader = {
-  listStations: (c) => stations.filter((s) => !c || s.collection === c).sort((a, b) => a.name.localeCompare(b.name)),
+  listStations: () => [...stations].sort((a, b) => a.name.localeCompare(b.name)),
   getStation: (id) => stations.find((s) => s.id === id) ?? null,
   getStationByDirectoryId: (d) => stations.find((s) => s.directoryId === d) ?? null,
-  listCollections: () => ['Portugal'],
 };
 const seen: string[] = [];
 const ctx: XmlContext = {
@@ -74,10 +73,9 @@ test('folders nest: a folder lists its sub-folders and its own stations, and eac
     Station.parse({ id: 2002, name: 'Radio 4', streamUrl: 'http://x/4', collection: 'UK/BBC/Talk' }),
   ];
   const lib: LibraryReader = {
-    listStations: (c) => nested.filter((s) => c === undefined || s.collection === c),
+    listStations: () => nested,
     getStation: (id) => nested.find((s) => s.id === id) ?? null,
     getStationByDirectoryId: () => null,
-    listCollections: () => ['UK', 'UK/BBC', 'UK/BBC/Talk'],
   };
   const c = { ...ctx, library: lib };
   const top = handleXml('/', q('go=initial&mac=aa'), c)!.body;
@@ -117,7 +115,7 @@ test('an unknown station id gives a polite list, not an error status', () => {
 
 test('long lists are paged to protect the radio', () => {
   const many: Station[] = Array.from({ length: 450 }, (_, i) => Station.parse({ id: 2000 + i, name: `S${String(i).padStart(3, '0')}`, streamUrl: 'http://x/y', collection: 'Big' }));
-  const big: XmlContext = { ...ctx, library: { ...library, listStations: () => many, listCollections: () => ['Big'] } };
+  const big: XmlContext = { ...ctx, library: { ...library, listStations: () => many } };
   const first = handleXml('/list', q('tid=1&cat=Big&startItems=1&endItems=500'), big)!;
   assert.equal((first.body.match(/<ItemType>Station<\/ItemType>/g) ?? []).length, 200);
   assert.match(first.body, /<ItemCount>450<\/ItemCount>/);
@@ -146,10 +144,9 @@ test('Browse: the stations by language, country, tag and location, with names fo
     Station.parse({ id: 4, name: 'Secret test', streamUrl: 'http://x/4', language: 'xx', collection: 'TESTS' }),
   ];
   const lib: LibraryReader = {
-    listStations: (c) => many.filter((s) => c === undefined || s.collection === c),
+    listStations: () => many,
     getStation: (id) => many.find((s) => s.id === id) ?? null,
     getStationByDirectoryId: () => null,
-    listCollections: () => ['UK', 'UK/BBC', 'TESTS'],
   };
   const c: XmlContext = { ...ctx, library: lib, devFolders: ['TESTS'] };
   const top = handleXml('/', q('go=initial&mac=aa'), c)!.body;
@@ -172,4 +169,36 @@ test('Browse: the stations by language, country, tag and location, with names fo
   assert.match(where, /Rádio Comercial/);
   const withDev = handleXml('/list', q('tid=1&browse=language&dev=true'), c)!.body;
   assert.match(withDev, /xx \(1\)/);
+});
+
+test('a station in several groups is listed in each; Browse by country keeps the groups together inside a country', () => {
+  const list: Station[] = [
+    Station.parse({ id: 1, name: 'BBC Radio 2', streamUrl: 'http://x/1', countries: ['GB'], groups: ['BBC'] }),
+    Station.parse({ id: 2, name: 'Euronews', streamUrl: 'http://x/2', countries: ['GB', 'FR'], groups: ['News', 'BBC'] }),
+    Station.parse({ id: 3, name: 'Heart', streamUrl: 'http://x/3', countries: ['GB'] }),
+    Station.parse({ id: 4, name: 'FIP', streamUrl: 'http://x/4', countries: ['FR'] }),
+  ];
+  const lib: LibraryReader = { listStations: () => list, getStation: (id) => list.find((s) => s.id === id) ?? null, getStationByDirectoryId: () => null };
+  const c: XmlContext = { ...ctx, library: lib };
+  const bbc = handleXml('/list', q('tid=1&cat=BBC'), c)!.body;
+  assert.match(bbc, /<StationName>BBC Radio 2<\/StationName>/);
+  assert.match(bbc, /<StationName>Euronews<\/StationName>/);
+  const news = handleXml('/list', q('tid=1&cat=News'), c)!.body;
+  assert.match(news, /<StationName>Euronews<\/StationName>/); // in two groups, so in two folders
+  const top = handleXml('/', q('go=initial&mac=aa'), c)!.body;
+  assert.match(top, /<StationName>Heart<\/StationName>/); // not in a group: listed directly
+  assert.match(top, /<StationName>FIP<\/StationName>/);
+  assert.doesNotMatch(top, /BBC Radio 2/); // in a group: only inside it
+  const gb = handleXml('/list', q('tid=1&browse=country&value=GB'), c)!.body;
+  assert.match(gb, /<Title>BBC<\/Title>/);
+  assert.match(gb, /<Title>News<\/Title>/);
+  assert.match(gb, /<StationName>Heart<\/StationName>/);
+  assert.doesNotMatch(gb, /FIP/);
+  const gbBbc = handleXml('/list', q('tid=1&browse=country&value=GB&cat=BBC'), c)!.body;
+  assert.match(gbBbc, /<StationName>BBC Radio 2<\/StationName>/);
+  assert.match(gbBbc, /<UrlPrevious>[^<]*browse=country&amp;value=GB<\/UrlPrevious>/); // back to the country
+  const fr = handleXml('/list', q('tid=1&browse=country&value=FR'), c)!.body;
+  assert.match(fr, /<Title>BBC<\/Title>/); // Euronews is French too, so its groups show here
+  assert.match(fr, /<StationName>FIP<\/StationName>/);
+  assert.doesNotMatch(fr, /BBC Radio 2/);
 });
