@@ -20,6 +20,8 @@ export interface StreamRequest {
    * metadata. Metadata the stream carries is dropped; blocks are generated for clients that ask for them.
    */
   titleSource?: () => string;
+  /** Last step on every title before it is sent (for example the radio display's character clean-up). */
+  cleanTitle?: (title: string) => string;
 }
 
 const INJECT_METAINT = 16_000;
@@ -69,6 +71,9 @@ export function parsePlaylist(text: string, base: string): string | null {
   return null;
 }
 
+/** The title source with the clean-up applied. */
+const cleaned = (req: StreamRequest, source: () => string): (() => string) => (req.cleanTitle ? () => req.cleanTitle!(source()) : source);
+
 /** A live HLS audio stream, served as plain AAC (the radios that cannot play HLS can play that). */
 async function connectHls(req: StreamRequest): Promise<StreamResult> {
   const source = new HlsAudio(req.url, req.signal ? { signal: req.signal } : {});
@@ -84,7 +89,7 @@ async function connectHls(req: StreamRequest): Promise<StreamResult> {
     throw err;
   });
   const announce = Boolean(req.titleSource && req.wantMeta);
-  const stages: Duplex[] = announce ? [new IcyInjector({ metaint: INJECT_METAINT, getTitle: req.titleSource! })] : [];
+  const stages: Duplex[] = announce ? [new IcyInjector({ metaint: INJECT_METAINT, getTitle: cleaned(req, req.titleSource!) })] : [];
   return {
     contentType: 'audio/aac',
     metaint: announce ? INJECT_METAINT : null,
@@ -122,13 +127,13 @@ export async function connectStream(req: StreamRequest, depth = 0): Promise<Stre
   if (req.titleSource) {
     // strip whatever the stream carries, then announce the external title
     if (metaint > 0) stages.push(new IcyRewriter({ metaint, emitMeta: false, transform: getTransformer('none') }));
-    if (req.wantMeta) stages.push(new IcyInjector({ metaint: INJECT_METAINT, getTitle: req.titleSource }));
+    if (req.wantMeta) stages.push(new IcyInjector({ metaint: INJECT_METAINT, getTitle: cleaned(req, req.titleSource) }));
   } else if (metaint > 0) {
     stages.push(
       new IcyRewriter({
         metaint,
         emitMeta: req.wantMeta,
-        transform: getTransformer(req.transformer),
+        transform: req.cleanTitle ? ((t: string) => req.cleanTitle!(getTransformer(req.transformer)(t))) : getTransformer(req.transformer),
         ...(req.onTitle ? { onTitle: req.onTitle } : {}),
       }),
     );

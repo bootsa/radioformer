@@ -41,6 +41,8 @@ const Env = z.object({
   UPNP_FACE_MODE: z.string().default('music player'),
   /** Track details from apps: `pass` them to the radio's renderer (shows title, artist, picture) or `blank` them. */
   UPNP_FACE_METADATA: z.enum(['pass', 'blank']).default('pass'),
+  /** Which characters the radio display can show, so titles can be adjusted (see docs/DISPLAYS.md). */
+  DISPLAY_PROFILE: z.enum(['stream94i', 'none']).default('stream94i'),
   MAX_STREAMS: z.coerce.number().int().min(1).max(100).default(8),
 });
 export type Config = z.infer<typeof Env>;

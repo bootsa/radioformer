@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { renderTitle, type NowPlaying, type RadioInfo } from '@radioformer/core';
+	import { renderTitle, toDisplayText, type NowPlaying, type RadioInfo } from '@radioformer/core';
 	import { tick } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -104,7 +104,7 @@
 			<div class="flex flex-wrap gap-4">
 				{#each models as m (m.key)}
 					<figure class="flex flex-col gap-1">
-						<RadioDisplayPreview title={shown} {stationName} model={m.model} {image} />
+						<RadioDisplayPreview title={toDisplayText(shown, m.model.profile)} {stationName} model={m.model} {image} />
 						<figcaption class="text-muted-foreground text-xs">{m.name}{m.radios.length ? ` (${m.radios.join(', ')})` : ''}. Wrapping is approximate.</figcaption>
 					</figure>
 				{/each}

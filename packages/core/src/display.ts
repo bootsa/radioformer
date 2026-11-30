@@ -1,0 +1,119 @@
+/**
+ * What a radio's display can show differs by model. A profile says which characters a model draws; anything else is
+ * replaced by a look-alike (curly quotes become straight ones, Cyrillic is transliterated) instead of the "?" the radio
+ * would draw. Profiles come from looking at the real display (see docs/DISPLAYS.md).
+ */
+export type DisplayProfile = 'stream94i' | 'none';
+
+/** Roberts Stream 94i, tested 2026-11-30: ASCII, Latin-1 letters, most of Latin Extended-A, the euro sign. */
+function supported94i(cp: number): boolean {
+  if (cp === 0x0a) return true; // a line feed breaks the line (CR LF and form feed show nothing)
+  if (cp >= 0x20 && cp <= 0x7e) return true;
+  if (cp >= 0xa0 && cp <= 0xff) return cp !== 0xb4; // the acute accent is drawn as "?"
+  if (cp >= 0x100 && cp <= 0x17f) return cp !== 0x110 && cp !== 0x162 && cp !== 0x163;
+  return cp === 0x20ac;
+}
+
+const SUPPORTED: Record<DisplayProfile, (cp: number) => boolean> = { stream94i: supported94i, none: () => true };
+
+/** Look-alikes for common punctuation and symbols. */
+const LOOKALIKE: Record<string, string> = {
+  '‘': "'",
+  '’': "'",
+  '‚': "'",
+  '‛': "'",
+  '′': "'",
+  '´': "'",
+  '“': '"',
+  '”': '"',
+  '„': '"',
+  '‟': '"',
+  '″': '"',
+  '–': '-',
+  '—': '-',
+  '―': '-',
+  '−': '-',
+  '‐': '-',
+  '‑': '-',
+  '…': '...',
+  '•': '-',
+  '‣': '-',
+  '●': '-',
+  '‹': '<',
+  '›': '>',
+  '«': '<<',
+  '»': '>>',
+  '™': '(TM)',
+  '‰': '%',
+  ' ': ' ',
+  ' ': ' ',
+  ' ': ' ',
+  ' ': ' ',
+  ' ': ' ',
+  ' ': '\n',
+  ' ': '\n',
+  '\u0085': '\n',
+  'Đ': 'D',
+  '←': '<-',
+  '→': '->',
+  '↔': '<->',
+  '♪': '*',
+  '♫': '*',
+  '♥': '*',
+  '★': '*',
+  '☆': '*',
+  '✓': 'v',
+  '✗': 'x',
+};
+
+const CYRILLIC: Record<string, string> = Object.fromEntries(
+  (
+    'А A,Б B,В V,Г G,Д D,Е E,Ё Yo,Ж Zh,З Z,И I,Й Y,К K,Л L,М M,Н N,О O,П P,Р R,С S,Т T,У U,Ф F,Х Kh,Ц Ts,Ч Ch,Ш Sh,Щ Shch,Ъ ,Ы Y,Ь ,Э E,Ю Yu,Я Ya,І I,Ї Yi,Є Ye,Ґ G,' +
+    'а a,б b,в v,г g,д d,е e,ё yo,ж zh,з z,и i,й y,к k,л l,м m,н n,о o,п p,р r,с s,т t,у u,ф f,х kh,ц ts,ч ch,ш sh,щ shch,ъ ,ы y,ь ,э e,ю yu,я ya,і i,ї yi,є ye,ґ g'
+  )
+    .split(',')
+    .map((p) => [p[0]!, p.slice(2)]),
+);
+
+const GREEK: Record<string, string> = Object.fromEntries(
+  (
+    'Α A,Β V,Γ G,Δ D,Ε E,Ζ Z,Η I,Θ Th,Ι I,Κ K,Λ L,Μ M,Ν N,Ξ X,Ο O,Π P,Ρ R,Σ S,Τ T,Υ Y,Φ F,Χ Ch,Ψ Ps,Ω O,' +
+    'α a,β v,γ g,δ d,ε e,ζ z,η i,θ th,ι i,κ k,λ l,μ m,ν n,ξ x,ο o,π p,ρ r,σ s,ς s,τ t,υ y,φ f,χ ch,ψ ps,ω o'
+  )
+    .split(',')
+    .map((p) => [p[0]!, p.slice(2)]),
+);
+
+/** Characters that are not shown at all (joiners, variation selectors, byte order marks). */
+const INVISIBLE = /[​-‍⁠︀-️﻿­]/u;
+
+function replacement(ch: string, ok: (cp: number) => boolean): string {
+  const direct = LOOKALIKE[ch] ?? CYRILLIC[ch] ?? GREEK[ch];
+  if (direct !== undefined) return direct;
+  // letters with marks: drop the mark ("Ţ" becomes "T"), then look the base letter up again
+  const base = ch.normalize('NFD').replace(/\p{M}/gu, '');
+  if (base !== ch && base !== '') {
+    return [...base].map((b) => (ok(b.codePointAt(0)!) ? b : (LOOKALIKE[b] ?? CYRILLIC[b] ?? GREEK[b] ?? '?'))).join('');
+  }
+  return '?';
+}
+
+/** The text as a radio with this profile can show it. Line breaks are kept (as line feeds). */
+export function toDisplayText(text: string, profile: DisplayProfile = 'stream94i'): string {
+  if (profile === 'none') return text;
+  const ok = SUPPORTED[profile];
+  const lf = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  let out = '';
+  for (const ch of lf) {
+    if (INVISIBLE.test(ch)) continue;
+    const cp = ch.codePointAt(0)!;
+    if (ch !== '\n' && (cp < 0x20 || (cp >= 0x7f && cp <= 0x9f)) && LOOKALIKE[ch] === undefined) {
+      out += ch === '\t' ? ' ' : ''; // other control characters are not shown
+      continue;
+    }
+    if (ok(cp) && LOOKALIKE[ch] === undefined) out += ch;
+    else if (ok(cp) && (ch === ' ' || ch === '«' || ch === '»')) out += LOOKALIKE[ch]; // drawn, but plainer is safer in titles
+    else out += replacement(ch, ok);
+  }
+  return out;
+}

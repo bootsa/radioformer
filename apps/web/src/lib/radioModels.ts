@@ -1,3 +1,5 @@
+import type { DisplayProfile } from '@radioformer/core';
+
 /** What a radio's display can show, as far as we know. Add a model when its display has been looked at. */
 export interface RadioModel {
 	id: string;
@@ -7,15 +9,17 @@ export interface RadioModel {
 	/** Lines of text visible beside the picture. */
 	maxLines: number;
 	match: RegExp;
+	/** Which characters the display draws (titles are adjusted to them before they are sent). */
+	profile: DisplayProfile;
 }
 
 export const RADIO_MODELS: RadioModel[] = [
 	// measured from photos of the display: about 19 characters per line, 5 lines beside the picture
-	{ id: 'roberts-stream-94i', name: 'Roberts Stream 94i', textWidthEm: 11, maxLines: 5, match: /stream\s*94i/i }
+	{ id: 'roberts-stream-94i', name: 'Roberts Stream 94i', textWidthEm: 11, maxLines: 5, match: /stream\s*94i/i, profile: 'stream94i' }
 ];
 
 /** Used for radios we have no measurements for; it assumes a display like the Stream 94i's. */
-export const GENERIC_MODEL: RadioModel = { id: 'generic', name: 'Other radio', textWidthEm: 11, maxLines: 5, match: /./ };
+export const GENERIC_MODEL: RadioModel = { id: 'generic', name: 'Other radio', textWidthEm: 11, maxLines: 5, match: /./, profile: 'none' };
 
 export interface RegisteredModel {
 	key: string;

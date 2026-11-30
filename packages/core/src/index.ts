@@ -3,3 +3,4 @@ export * from './station.ts';
 export * from './library.ts';
 export * from './nowplaying.ts';
 export * from './radio.ts';
+export * from './display.ts';
