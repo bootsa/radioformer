@@ -20,7 +20,9 @@ Found by looking at the real display. A model gets a profile in `packages/core/s
 
 **Line breaks:** a line feed (LF), a carriage return (CR) and two line feeds (a blank line) break the line. CR LF and a form feed show nothing. Entities such as `&#10;` were not seen working. Titles use LF.
 
-**Text area:** about 19 characters wide and 5 lines tall next to the picture, proportional font. The station picture is only fetched when the station is selected.
+**Text area:** about 20 characters wide and 5 rows tall next to the picture (proportional font); longer text scrolls one row about every 3 seconds, then starts again. The station picture is only fetched when the station is selected. The display refreshes the text only now and then, so a title that changes every few seconds may skip some changes.
+
+**Longest title:** measured with the length tests. Plain text stopped after 200 characters (10 rows of 20), accented text after 181 characters, which is 271 bytes in UTF-8 (accented letters take two bytes). A long mixed test stopped at 240 characters, also 271 bytes. So there are two limits: about 10 wrapped rows and about 271 bytes. Radioformer keeps titles to 190 characters and 265 bytes, cut at a word with "...".
 
 ## What the clean-up does
 Look-alikes (“ ” become ", – — become -, … becomes ..., ™ becomes (TM)), Cyrillic and Greek are transliterated, letters with a mark the radio lacks lose the mark (Ţ becomes T), anything else becomes "?", invisible characters are dropped and every line break becomes an LF.
