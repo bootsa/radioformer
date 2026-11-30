@@ -4,6 +4,21 @@ import { FSAPI_ST, UPNP_TYPES, rendererUuid, startSsdp, stableUuid } from './ssd
 const port = Number(process.env['SSDP_FSAPI_PORT'] ?? 8082);
 const iface = process.env['SSDP_INTERFACE'] || undefined;
 const speakerName = process.env['SSDP_SPEAKER_NAME'] ?? process.env['SSDP_NAME'] ?? '';
+/** The speaker name can be changed on the settings page: it is asked for from the web service now and then. */
+let currentName = speakerName;
+const nameUrl = process.env['SSDP_NAME_URL'] ?? '';
+async function refreshName() {
+  if (!nameUrl) return;
+  try {
+    const j = (await (await fetch(nameUrl, { signal: AbortSignal.timeout(5000) })).json()) as { deviceName?: string };
+    if (j.deviceName) currentName = j.deviceName;
+  } catch {
+    /* the web service may be starting; keep the name we have */
+  }
+}
+void refreshName();
+setInterval(() => void refreshName(), 60_000).unref();
+
 const fsapiOnPort80 = process.env['SSDP_FSAPI_ON_PORT_80'] === 'true';
 const upnpPort = Number(process.env['SSDP_UPNP_PORT'] ?? 0);
 const upnpRadio = Number(process.env['SSDP_UPNP_RADIO'] ?? 1);
@@ -26,7 +41,7 @@ const s = startSsdp({
       // like the radio itself: the control interface on port 80 (the front proxy hands /device and /fsapi to the face) and its speaker name
       location: (ip) => (fsapiOnPort80 ? `http://${ip}:80/device` : `http://${ip}:${port}/device`),
       server: 'FOS/1.0 UPnP/1.0 Jupiter/6.5',
-      extraHeaders: { ...(speakerName ? { 'SPEAKER-NAME': speakerName } : {}), 'X-Update_Available': 'No' },
+      extraHeaders: () => ({ ...(currentName ? { 'SPEAKER-NAME': currentName } : {}), 'X-Update_Available': 'No' }),
     },
     ...upnpAds,
   ],

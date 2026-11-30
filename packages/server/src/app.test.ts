@@ -317,3 +317,21 @@ test('groups: bulk edits of any list, whole groups renamed and deleted, and deve
     await app.close();
   }
 });
+
+test('the device name is a setting, shared by the control interface and the media renderer, and changeable while running', async () => {
+  const library = new SqliteLibrary(openDb(':memory:'));
+  const app = await buildApp({ WEB_DIR: '/x', LOG_LEVEL: 'silent', ADMIN_TOKEN: TOKEN, ALLOW_PRIVATE_UPSTREAMS: false, MAX_STREAMS: 2 } as Parameters<typeof buildApp>[0], library);
+  try {
+    assert.equal((await app.inject('/api/v1/settings')).json().deviceName, '');
+    assert.equal((await app.inject({ method: 'PUT', url: '/api/v1/settings', payload: { deviceName: 'X' } })).statusCode, 401);
+    const set = await app.inject({ method: 'PUT', url: '/api/v1/settings', headers: auth, payload: { deviceName: '  Prancehall  ' } });
+    assert.equal(set.json().deviceName, 'Prancehall');
+    assert.equal(set.json().dev, false); // changing the name leaves developer mode alone
+    assert.equal((await app.inject({ method: 'PUT', url: '/api/v1/settings', headers: auth, payload: { deviceName: 'x'.repeat(61) } })).statusCode, 400);
+    assert.equal(library.getSetting('deviceName'), 'Prancehall');
+    await app.inject({ method: 'PUT', url: '/api/v1/settings', headers: auth, payload: { dev: true } });
+    assert.equal((await app.inject('/api/v1/settings')).json().deviceName, 'Prancehall'); // and the other way round
+  } finally {
+    await app.close();
+  }
+});

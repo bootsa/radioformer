@@ -130,14 +130,6 @@
 			devFolders = r.devFolders;
 		}).catch(() => {});
 	});
-	async function setDev(on: boolean) {
-		try {
-			dev = (await api.setSettings({ dev: on })).dev;
-			toast.success(on ? 'Developer mode is on: the radio now shows the dev groups' : 'Developer mode is off');
-		} catch (e) {
-			toast.error(message(e));
-		}
-	}
 
 	const selectClass = 'border-input bg-background h-9 rounded-md border px-2 text-sm';
 	const editingId = $derived(editing && editing !== 'new' ? editing.id : null);
@@ -151,16 +143,10 @@
 
 {#if !session.admin}
 	<p class="mb-4 text-sm text-muted-foreground">Sign in to change stations.</p>
-{:else}
-	<label class="mb-4 flex items-start gap-2 text-sm">
-		<input type="checkbox" class="mt-0.5 size-4" checked={dev} onchange={(e) => setDev(e.currentTarget.checked)} />
-		<span>
-			Developer mode
-			<span class="text-muted-foreground block text-xs">
-				Shows the groups for development ({devFolders.join(', ') || 'none'}) here and on the radio, where "Station list" then opens onto "Radio stations" next to them. Opening this page with <code>?dev</code> shows them here only.
-			</span>
-		</span>
-	</label>
+{:else if dev}
+	<p class="mb-4 rounded-md border p-2 text-xs text-muted-foreground">
+		Developer mode is on, so the groups for development ({devFolders.join(', ') || 'none'}) are shown here and on the radio. <a class="underline" href="/settings">Change it in Settings</a>.
+	</p>
 {/if}
 
 <div class="grid gap-4 {editing ? 'lg:grid-cols-[minmax(0,1fr)_28rem]' : ''}">

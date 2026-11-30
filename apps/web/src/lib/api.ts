@@ -9,6 +9,16 @@ export interface DirectoryStation {
 	logo: string;
 }
 
+/** Settings kept on the server. */
+export interface Settings {
+	/** Developer mode: the dev folders show on the radio and on the stations page. */
+	dev: boolean;
+	/** Top-level groups that exist for development. */
+	devFolders: string[];
+	/** The name apps see for the radio; empty means the default. */
+	deviceName: string;
+}
+
 export class ApiError extends Error {
 	status: number;
 	constructor(message: string, status: number) {
@@ -73,8 +83,8 @@ export const api = {
 	updateStation: (id: number, s: Omit<Station, 'id'>) => request<Station>(`/api/v1/stations/${id}`, { method: 'PUT', body: JSON.stringify(s) }),
 	deleteStation: (id: number) => request<void>(`/api/v1/stations/${id}`, { method: 'DELETE' }),
 	setStationLogo: (id: number, url: string) => request<{ logoId: number }>(`/api/v1/stations/${id}/logo`, post({ url })),
-	settings: () => request<{ dev: boolean; devFolders: string[] }>('/api/v1/settings'),
-	setSettings: (s: { dev: boolean }) => request<{ dev: boolean; devFolders: string[] }>('/api/v1/settings', { method: 'PUT', body: JSON.stringify(s) }),
+	settings: () => request<Settings>('/api/v1/settings'),
+	setSettings: (s: { dev?: boolean; deviceName?: string }) => request<Settings>('/api/v1/settings', { method: 'PUT', body: JSON.stringify(s) }),
 	/** Adds and removes values of one list (countries, languages, locations, tags, groups) on several stations, or replaces it with `set`. */
 	bulkEdit: (ids: number[], field: ListField, edit: { add?: string[]; remove?: string[]; set?: string[] }) => request<{ changed: number }>('/api/v1/stations/bulk', post({ ids, field, ...edit })),
 	deleteGroup: (path: string) => request<{ changed: number }>('/api/v1/groups/delete', post({ path })),

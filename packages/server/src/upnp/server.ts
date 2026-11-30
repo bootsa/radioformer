@@ -7,8 +7,8 @@ export interface UpnpFaceOptions {
   host: string;
   radioId: number;
   uuid: string;
-  /** Name apps see (empty: the radio's name plus "+"). */
-  name: string;
+  /** Name apps see; a function is asked each time. */
+  name: string | (() => string);
   /** Pattern for the label of the mode that plays streams sent by apps. */
   modePattern: RegExp;
   publicBase?: string | undefined;

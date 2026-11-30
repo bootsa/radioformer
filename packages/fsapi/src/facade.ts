@@ -9,7 +9,8 @@ export interface FacadeOptions {
   /** PIN that apps must use to talk to the virtual radio. */
   pin: string;
   /** The name apps see. Default: the real radio's name followed by "+", so the two are never confused. */
-  friendlyName?: string;
+  /** The name apps see; a function is asked each time, so it can change while running. Empty means the radio's name plus "+". */
+  friendlyName?: string | (() => string);
   /** Identity of the UPnP renderer this radio presents; apps such as UNDOK check that it matches the radio's own `dmruuid`. */
   dmrUuid?: string;
   version?: string;
@@ -176,7 +177,8 @@ export class FsapiFacade {
   }
 
   get #virtualName(): string {
-    return this.#o.friendlyName || (this.#name ? `${this.#name}+` : 'Radio+');
+    const chosen = typeof this.#o.friendlyName === 'function' ? this.#o.friendlyName() : this.#o.friendlyName;
+    return chosen || (this.#name ? `${this.#name}+` : 'Radio+');
   }
 
   #device(host: string): FacadeResponse {

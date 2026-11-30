@@ -62,3 +62,11 @@ test('extra headers are added to search answers only', () => {
   assert.match(searchResponse(withName, 'u', '10.0.0.2'), /\r\nSPEAKER-NAME: Dancehall\+\r\n/);
   assert.doesNotMatch(notifyMessage(withName, 'u', '10.0.0.2', true), /SPEAKER-NAME/);
 });
+
+test('extra headers may come from a function, asked at every answer', () => {
+  let name = 'One';
+  const dyn = { ...ad, extraHeaders: () => ({ 'SPEAKER-NAME': name }) };
+  assert.match(searchResponse(dyn, 'u', '10.0.0.2'), /SPEAKER-NAME: One\r\n/);
+  name = 'Two';
+  assert.match(searchResponse(dyn, 'u', '10.0.0.2'), /SPEAKER-NAME: Two\r\n/);
+});

@@ -23,8 +23,8 @@ export interface RendererOptions {
   /** Address of the radio's own device description, e.g. http://192.168.222.223:8080/dd.xml. */
   upstream: () => string | null;
   uuid: string;
-  /** Name apps see. */
-  name: string;
+  /** Name apps see; a function is asked each time, so it can change while running. */
+  name: string | (() => string);
   /** Address apps use to reach this face (used for the radio's event callbacks). Default: the Host header of the request. */
   publicBase?: string | undefined;
   /** What to do with the track details (title, artist, picture) apps send: pass them on, or leave them out. */
@@ -141,7 +141,7 @@ export class RendererFace {
     try {
       if (req.method === 'GET' && (req.path === `${RENDERER_PREFIX}/desc.xml` || req.path === '/dd.xml')) {
         await this.#discover().catch(() => undefined);
-        return xml(200, deviceDescription({ uuid: this.#opts.uuid, name: this.#opts.name, ...this.#identity }));
+        return xml(200, deviceDescription({ uuid: this.#opts.uuid, name: typeof this.#opts.name === 'function' ? this.#opts.name() : this.#opts.name, ...this.#identity }));
       }
       const m = new RegExp(`^${RENDERER_PREFIX}/(AVTransport|ConnectionManager|RenderingControl)/(scpd\\.xml|control|event|notify)$`).exec(req.path);
       if (!m) return empty(404);

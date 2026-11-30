@@ -8,7 +8,7 @@ export interface FacadeServerOptions {
   pin: string;
   radioId: number;
   /** Name apps see; empty means the radio's name plus "+". */
-  name: string;
+  name: string | (() => string);
   /** Identity of the UPnP renderer face (what the radio's own `dmruuid` is replaced with). */
   dmrUuid?: string | undefined;
   /** Base address for pictures, or undefined to leave the radio's own addresses alone. */

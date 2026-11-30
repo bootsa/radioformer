@@ -193,7 +193,7 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
       host: '0.0.0.0',
       pin: config.FSAPI_FACE_PIN ?? '1234',
       radioId: config.FSAPI_FACE_RADIO ?? 1,
-      name: config.FSAPI_FACE_NAME ?? '',
+      name: () => library.getSetting('deviceName') || config.FSAPI_FACE_NAME || '',
       assetUrl: config.FSAPI_FACE_ASSET_URL,
       dmrUuid: config.UPNP_FACE_PORT ? (config.UPNP_FACE_UUID ?? rendererUuid(config.UPNP_FACE_RADIO ?? 1)) : undefined,
       manager,
@@ -209,7 +209,7 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
       host: '0.0.0.0',
       radioId,
       uuid: config.UPNP_FACE_UUID ?? rendererUuid(radioId),
-      name: config.UPNP_FACE_NAME || (label ? `${label}+` : 'Radioformer'),
+      name: () => library.getSetting('deviceName') || config.UPNP_FACE_NAME || (label ? `${label}+` : 'Radioformer'),
       modePattern: new RegExp(config.UPNP_FACE_MODE ?? 'music player', 'i'),
       publicBase: config.UPNP_FACE_PUBLIC_URL,
       metadata: config.UPNP_FACE_METADATA ?? 'pass',
@@ -242,14 +242,16 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
     return found ?? reply.code(502).send({ error: 'the original directory did not answer' });
   });
   // ---- settings and folders ----
-  app.get('/api/v1/settings', async () => ({ dev: library.getSetting('dev') === 'true', devFolders }));
+  const settings = () => ({ dev: library.getSetting('dev') === 'true', devFolders, deviceName: library.getSetting('deviceName') ?? '' });
+  app.get('/api/v1/settings', async () => settings());
   app.put('/api/v1/settings', async (req, reply) => {
     const denied = requireAdmin(req);
     if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
-    const body = z.object({ dev: z.boolean() }).safeParse(req.body);
+    const body = z.object({ dev: z.boolean().optional(), deviceName: z.string().trim().max(60).optional() }).safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: body.error.issues });
-    library.setSetting('dev', String(body.data.dev));
-    return { dev: body.data.dev, devFolders };
+    if (body.data.dev !== undefined) library.setSetting('dev', String(body.data.dev));
+    if (body.data.deviceName !== undefined) library.setSetting('deviceName', body.data.deviceName);
+    return settings();
   });
   app.post('/api/v1/stations/bulk', async (req, reply) => {
     const denied = requireAdmin(req);
