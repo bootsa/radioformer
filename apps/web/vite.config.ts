@@ -1,9 +1,11 @@
 import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
-import { defineConfig } from 'vite';
+import { defaultClientConditions, defineConfig } from 'vite';
 
 export default defineConfig({
+	// the title format is rendered here (previews) by the same code the server uses
+	resolve: { conditions: [...defaultClientConditions, 'radioformer-source'] },
 	plugins: [
 		tailwindcss(),
 		sveltekit({

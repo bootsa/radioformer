@@ -7,7 +7,7 @@ export default defineConfig({
 	storyMatch: ['src/**/*.story.svelte'],
 	outDir: '.histoire/dist',
 	// Served from a sub-path on GitHub Pages; CI sets HISTOIRE_BASE.
-	vite: { base: process.env.HISTOIRE_BASE ?? '/' },
+	vite: { base: process.env.HISTOIRE_BASE ?? '/', resolve: { conditions: ['radioformer-source', 'module', 'browser', 'development'] } },
 	theme: {
 		title: 'Radioformer components'
 	},

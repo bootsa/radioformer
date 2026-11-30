@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Station } from '@radioformer/core';
+	import type { NowPlaying, RadioInfo, Station } from '@radioformer/core';
 	import { toast } from 'svelte-sonner';
 	import { api, ApiError, type DirectoryStation } from '#lib/api.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -7,6 +7,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import TitleFormatEditor from '#lib/components/app/TitleFormatEditor.svelte';
 	import { session } from '#lib/stores/session.svelte.js';
 
 	type Draft = Omit<Station, 'id'> & { id: number | null; tagsText: string };
@@ -35,6 +36,12 @@
 	let busy = $state(false);
 	let matches = $state<DirectoryStation[] | null>(null);
 	let searching = $state(false);
+	let radios = $state<RadioInfo[]>([]);
+	/** What the station's feed says now (previews can use it), loaded when a saved station with a feed is edited. */
+	let live = $state<NowPlaying | null>(null);
+	$effect(() => {
+		api.radios().then((r) => (radios = r)).catch(() => {});
+	});
 
 	const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong');
 
@@ -51,7 +58,9 @@
 
 	function edit(s: Station | null) {
 		matches = null;
+		live = null;
 		draft = s ? toDraft(s) : blank();
+		if (s?.metadataSource) api.nowPlaying(s.id).then((np) => (live = np)).catch(() => {});
 	}
 
 	async function save(e: SubmitEvent) {
@@ -139,9 +148,7 @@
 				</div>
 				<div><Label for="source">Metadata source (e.g. radiofrance:7)</Label><Input id="source" bind:value={draft.metadataSource} /></div>
 				<div class="sm:col-span-2">
-					<Label for="template">Title format</Label>
-					<Input id="template" placeholder={'{artist} - {title}[ · On air: {programme}][ · Next: {next}]'} bind:value={draft.titleTemplate} />
-					<p class="mt-1 text-xs text-muted-foreground">Parts in square brackets are left out when there is nothing to show. Empty means "Artist - Title".</p>
+					<TitleFormatEditor bind:value={draft.titleTemplate} stationName={draft.name} image={draft.logoId ? `/logo/${draft.logoId}.png` : ''} live={live} radios={radios} />
 				</div>
 				<div class="sm:col-span-2 rounded-md border p-3">
 					<Label for="dirid">Id in the radio's original directory</Label>
