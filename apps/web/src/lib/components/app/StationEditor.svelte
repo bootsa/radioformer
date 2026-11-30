@@ -142,7 +142,10 @@
 				<Label for="locations">Locations (separate several with ;)</Label>
 				<Input id="locations" placeholder="United Kingdom > England" bind:value={draft.locations} />
 			</div>
-			<div class="sm:col-span-2"><Label for="tags">Tags (comma separated)</Label><Input id="tags" bind:value={draft.tags} /></div>
+			<div class="sm:col-span-2">
+				<Label for="tags">Tags (comma separated; nest with /, as in news/international/economic)</Label>
+				<Input id="tags" placeholder="news/international, talk" bind:value={draft.tags} />
+			</div>
 			<div>
 				<Label for="proxy">How the radio gets the audio</Label>
 				<select id="proxy" class="h-9 w-full rounded-md border bg-background px-2 text-sm" bind:value={draft.proxyMode}>

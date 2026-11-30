@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { NO_FILTER, countryName, facets, isFiltering, languageName, matchesFilter } from './filter.ts';
+import { NO_FILTER, countryName, facets, isFiltering, languageName, matchesFilter, tagLevels } from './filter.ts';
 import { Station } from './station.ts';
 
 const st = (id: number, name: string, extra: Record<string, unknown> = {}) => Station.parse({ id, name, streamUrl: 'http://x/y', ...extra });
@@ -41,4 +41,22 @@ test('codes become names', () => {
   assert.equal(languageName('pt'), 'Portuguese');
   assert.equal(languageName('en-GB'), 'British English');
   assert.equal(languageName('klingon fan club'), 'klingon fan club');
+});
+
+test('tags are paths: a filter for a tag also matches everything below it, and every level is counted', () => {
+  const news = [
+    st(1, 'A', { tags: ['news'] }),
+    st(2, 'B', { tags: ['news/international'] }),
+    st(3, 'C', { tags: ['news/international/economic', 'pop'] }),
+    st(4, 'D', { tags: ['newsletters'] }), // not below "news": only a path boundary counts
+    st(5, 'E', { tags: ['sport/football'] }),
+  ];
+  const ids = (tags: string[]) => news.filter((s) => matchesFilter(s, f({ tags }))).map((s) => s.id);
+  assert.deepEqual(ids(['news']), [1, 2, 3]);
+  assert.deepEqual(ids(['news/international']), [2, 3]);
+  assert.deepEqual(ids(['news/international/economic']), [3]);
+  assert.deepEqual(ids(['news', 'pop']), [3]);
+  assert.deepEqual(ids(['sport']), [5]);
+  assert.deepEqual(facets(news).tags, [['news', 3], ['news/international', 2], ['news/international/economic', 1], ['newsletters', 1], ['pop', 1], ['sport', 1], ['sport/football', 1]]);
+  assert.deepEqual(tagLevels('a/b/c'), ['a', 'a/b', 'a/b/c']);
 });

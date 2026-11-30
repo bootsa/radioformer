@@ -63,8 +63,8 @@ test('group then country splits each group by country, after its sub-groups', ()
 test('a flat view has just the stations, sorted; tag and language views bucket by value', () => {
   assert.deepEqual(names(buildGroupTree(stations, [])), ['BBC Radio 2', 'bbc radio 10', 'Euronews', 'Heart', 'Loose', 'M80']);
   const tags = buildGroupTree(stations, ['tag']);
-  assert.deepEqual(kids(tags), ['news', 'pop', 'No tag']);
-  assert.deepEqual(names(tags.children[2]!), ['bbc radio 10', 'Heart', 'Loose', 'M80']);
+  assert.deepEqual(kids(tags), ['news', 'pop']);
+  assert.deepEqual(names(tags), ['bbc radio 10', 'Heart', 'Loose', 'M80']); // tags nest like groups, so the untagged stations stay at the top
   assert.deepEqual(valuesOf(stations[4]!, 'language'), ['en', 'fr']);
   assert.deepEqual(kids(buildGroupTree(stations, ['language'])), ['English', 'French', 'Portuguese', 'No language']);
 });
@@ -73,4 +73,24 @@ test('extra groups with no station yet are listed', () => {
   const t = buildGroupTree([], ['group'], ['New/Sub']);
   assert.deepEqual(kids(t), ['New']);
   assert.equal(t.children[0]!.children[0]!.value, 'New/Sub');
+});
+
+test('tags nest like groups: a station with news/international is under news > international', () => {
+  const list = [
+    st(1, 'A', { tags: ['news'] }),
+    st(2, 'B', { tags: ['news/international'] }),
+    st(3, 'C', { tags: ['news/international/economic', 'pop'] }),
+    st(4, 'D'),
+  ];
+  const t = buildGroupTree(list, ['tag']);
+  assert.deepEqual(kids(t), ['news', 'pop']);
+  assert.deepEqual(names(t), ['D']);
+  const news = t.children[0]!;
+  assert.deepEqual(names(news), ['A']);
+  assert.equal(news.total, 3);
+  assert.deepEqual(kids(news), ['international']);
+  assert.deepEqual(names(news.children[0]!), ['B']);
+  assert.equal(news.children[0]!.children[0]!.value, 'news/international/economic');
+  const n = normalizeStation(st(5, 'x', { tags: ['News\\International', ' NEWS / international ', 'Pop'] }));
+  assert.deepEqual(n.tags, ['news/international', 'pop']);
 });

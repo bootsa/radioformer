@@ -19,7 +19,7 @@ export function valuesOf(s: Station, dim: GroupDim): string[] {
     case 'language':
       return s.languages;
     case 'tag':
-      return s.tags;
+      return s.tags.map(normalizeFolder).filter(Boolean);
     case 'location':
       return s.locations;
   }
@@ -30,7 +30,7 @@ export function valueLabel(dim: GroupDim, value: string): string {
   if (value === '') return DIM_NONE[dim];
   if (dim === 'country') return countryName(value);
   if (dim === 'language') return languageName(value);
-  if (dim === 'group') return value.slice(value.lastIndexOf(FOLDER_SEPARATOR) + 1);
+  if (dim === 'group' || dim === 'tag') return value.slice(value.lastIndexOf(FOLDER_SEPARATOR) + 1);
   return value;
 }
 
@@ -66,8 +66,8 @@ export function buildGroupTree(stations: Station[], dims: GroupDim[], extraGroup
       parent.stations = [...list].sort(byName);
       return;
     }
-    if (dim === 'group') {
-      // hierarchy: a station is a direct member of each group it is in; ungrouped stations stay with the parent
+    if (dim === 'group' || dim === 'tag') {
+      // hierarchy: a station is a direct member of each group (or tag path) it has; the others stay with the parent
       const nodes = new Map<string, GroupNode>();
       const node = (path: string): GroupNode => {
         let at = parent;
@@ -76,7 +76,7 @@ export function buildGroupTree(stations: Station[], dims: GroupDim[], extraGroup
           sofar = sofar ? sofar + FOLDER_SEPARATOR + part : part;
           let next = nodes.get(sofar);
           if (!next) {
-            next = make(`${parent.key}|group:${sofar}`, part, 'group', sofar);
+            next = make(`${parent.key}|${dim}:${sofar}`, part, dim, sofar);
             nodes.set(sofar, next);
             at.children.push(next);
           }
@@ -84,10 +84,10 @@ export function buildGroupTree(stations: Station[], dims: GroupDim[], extraGroup
         }
         return at;
       };
-      for (const e of extra) if (normalizeFolder(e)) node(normalizeFolder(e));
+      if (dim === 'group') for (const e of extra) if (normalizeFolder(e)) node(normalizeFolder(e));
       const direct = new Map<GroupNode, Station[]>([[parent, []]]);
       for (const s of list) {
-        const paths = valuesOf(s, 'group');
+        const paths = valuesOf(s, dim);
         for (const p of paths.length ? paths : ['']) {
           const n = p ? node(p) : parent;
           direct.set(n, [...(direct.get(n) ?? []), s]);

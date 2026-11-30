@@ -17,7 +17,8 @@ export const StationFields = z.object({
   locations: z.array(z.string().max(100)).max(20).default([]),
   /** Language codes ("en", "pt"). */
   languages: z.array(z.string().max(40)).max(20).default([]),
-  tags: z.array(z.string().max(40)).max(50).default([]),
+  /** Tags are paths: `news/international/economic` is below `news/international`, which is below `news`. */
+  tags: z.array(z.string().max(100)).max(50).default([]),
   transformer: z.string().max(40).default('none'),
   proxyMode: ProxyMode.default('auto'),
   /**
@@ -64,7 +65,9 @@ export type NewStation = z.infer<typeof NewStation>;
 export function normalizeStation<T extends Pick<Station, 'countries' | 'languages' | 'locations' | 'tags' | 'groups'>>(s: T): T {
   const uniq = (list: string[], f: (v: string) => string = (v) => v) => [...new Set(list.map((v) => f(v.trim())).filter(Boolean))];
   const group = (v: string) => v.split('/').map((p) => p.trim()).filter(Boolean).join('/').slice(0, 100);
-  return { ...s, countries: uniq(s.countries, (v) => v.toUpperCase()), languages: uniq(s.languages, (v) => v.toLowerCase()), locations: uniq(s.locations), tags: uniq(s.tags, (v) => v.toLowerCase()), groups: uniq(s.groups, group) };
+  /** A tag path: written with / or \\, lower case. */
+  const tag = (v: string) => group(v.replace(/\\/g, '/').toLowerCase());
+  return { ...s, countries: uniq(s.countries, (v) => v.toUpperCase()), languages: uniq(s.languages, (v) => v.toLowerCase()), locations: uniq(s.locations), tags: uniq(s.tags, tag), groups: uniq(s.groups, group) };
 }
 
 /** The lists of a station that can be edited in bulk. */

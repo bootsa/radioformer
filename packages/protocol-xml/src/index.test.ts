@@ -202,3 +202,34 @@ test('a station in several groups is listed in each; Browse by country keeps the
   assert.match(fr, /<StationName>FIP<\/StationName>/);
   assert.doesNotMatch(fr, /BBC Radio 2/);
 });
+
+test('Browse by tag drills down through tag paths, with "All" for everything below a level', () => {
+  const list: Station[] = [
+    Station.parse({ id: 1, name: 'Radio Four', streamUrl: 'http://x/1', tags: ['news'] }),
+    Station.parse({ id: 2, name: 'World Service', streamUrl: 'http://x/2', tags: ['news/international'] }),
+    Station.parse({ id: 3, name: 'Markets Now', streamUrl: 'http://x/3', tags: ['news/international/economic', 'talk'] }),
+    Station.parse({ id: 4, name: 'Jazz FM', streamUrl: 'http://x/4', tags: ['jazz'] }),
+  ];
+  const lib: LibraryReader = { listStations: () => list, getStation: (id) => list.find((s) => s.id === id) ?? null, getStationByDirectoryId: () => null };
+  const c: XmlContext = { ...ctx, library: lib };
+  const top = handleXml('/list', q('tid=1&browse=tag'), c)!.body;
+  assert.match(top, /<Title>news \(3\)<\/Title>/);
+  assert.match(top, /<Title>jazz \(1\)<\/Title>/);
+  assert.doesNotMatch(top, /international|StationName/); // only the first level, no loose stations here
+  const news = handleXml('/list', q('tid=1&browse=tag&value=news'), c)!.body;
+  assert.match(news, /<Title>All news \(3\)<\/Title>/);
+  assert.match(news, /<Title>international \(2\)<\/Title>/);
+  assert.match(news, /<StationName>Radio Four<\/StationName>/); // the station tagged just "news"
+  assert.doesNotMatch(news, /World Service/);
+  assert.match(news, /<UrlPrevious>[^<]*browse=tag<\/UrlPrevious>/);
+  const all = handleXml('/list', q('tid=1&browse=tag&value=news&all=1'), c)!.body;
+  for (const n of ['Radio Four', 'World Service', 'Markets Now']) assert.match(all, new RegExp(`<StationName>${n}</StationName>`));
+  assert.doesNotMatch(all, /Jazz/);
+  const intl = handleXml('/list', q('tid=1&browse=tag&value=news%2Finternational'), c)!.body;
+  assert.match(intl, /<Title>economic \(1\)<\/Title>/);
+  assert.match(intl, /<StationName>World Service<\/StationName>/);
+  assert.match(intl, /<UrlPrevious>[^<]*value=news<\/UrlPrevious>/); // one level up
+  const leaf = handleXml('/list', q('tid=1&browse=tag&value=news%2Finternational%2Feconomic'), c)!.body;
+  assert.match(leaf, /<StationName>Markets Now<\/StationName>/);
+  assert.doesNotMatch(leaf, /All /); // nothing below it
+});

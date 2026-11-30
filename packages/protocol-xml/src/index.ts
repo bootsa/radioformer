@@ -119,14 +119,32 @@ export function handleXml(path: string, query: URLSearchParams, ctx: XmlContext)
     ['tag', 'By tag'],
     ['location', 'By location'],
   ] as const;
-  function browseUrl(by: string, value?: string, cat?: string): string {
-    return `/list?tid=1&browse=${by}${value === undefined ? '' : `&value=${encodeURIComponent(value)}`}${cat ? `&cat=${encodeURIComponent(cat)}` : ''}`;
+  function browseUrl(by: string, value?: string, cat?: string, all?: boolean): string {
+    return `/list?tid=1&browse=${by}${value === undefined ? '' : `&value=${encodeURIComponent(value)}`}${cat ? `&cat=${encodeURIComponent(cat)}` : ''}${all ? '&all=1' : ''}`;
   }
+  /** Tags are paths: each level lists its sub-tags and its own stations, with "All …" for everything below it. */
+  const browseTags = (stations: Station[], value: string): XmlResponse => {
+    const root = buildGroupTree(stations, ['tag']);
+    const node = value === '' ? root : nodeFor(root, value);
+    if (!node) return ok(renderList([previous(ctx, browseUrl('tag'))]));
+    const back = value === '' ? browseUrl('index') : browseUrl('tag', folderParent(value) || undefined);
+    if (query.get('all') === '1') {
+      const everyone = stations.filter((s) => s.tags.some((t) => t === value || t.startsWith(`${value}/`)));
+      const { shown, total } = paged(everyone.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true })).map((s) => stationItem(ctx, s, false)), query);
+      return ok(renderList([previous(ctx, browseUrl('tag', value)), ...shown], total));
+    }
+    const dirs = node.children.map((c) => dir(ctx, `${c.label} (${c.total})`, browseUrl('tag', c.value)));
+    const own = value === '' ? [] : node.stations.map((s) => stationItem(ctx, s, false));
+    const all = value !== '' && node.children.length > 0 ? [dir(ctx, `All ${node.label} (${node.total})`, browseUrl('tag', value, undefined, true))] : [];
+    const { shown, total } = paged([...all, ...dirs, ...own], query);
+    return ok(renderList([previous(ctx, back), ...shown], total));
+  };
   const browse = (by: string, value: string | null, cat: string): XmlResponse => {
     const stations = dev ? everything : normal;
     if (by === 'index') return ok(renderList([previous(ctx, treeTop), ...BROWSE.map(([k, title]) => dir(ctx, title, browseUrl(k)))]));
     const kind = BROWSE.find(([k]) => k === by);
     if (!kind) return ok(renderList([previous(ctx, treeTop)]));
+    if (kind[0] === 'tag') return browseTags(stations, normalizeFolder(value ?? ''));
     if (value === null) {
       const f = facets(stations);
       const values: [string, number][] = { language: f.languages, country: f.countries, tag: f.tags, location: f.locations }[kind[0]];
@@ -135,7 +153,7 @@ export function handleXml(path: string, query: URLSearchParams, ctx: XmlContext)
       const { shown, total } = paged(dirs.map((d) => dir(ctx, d.title, browseUrl(by, d.v))), query);
       return ok(renderList([previous(ctx, browseUrl('index')), ...shown], total));
     }
-    const has = (s: Station): boolean => (kind[0] === 'tag' ? s.tags : kind[0] === 'country' ? s.countries : kind[0] === 'language' ? s.languages : s.locations).includes(value);
+    const has = (s: Station): boolean => (kind[0] === 'country' ? s.countries : kind[0] === 'language' ? s.languages : s.locations).includes(value);
     const inside = stations.filter(has);
     return groupLevel(inside, cat, (p) => browseUrl(by, value, p), cat === '' ? browseUrl(by) : browseUrl(by, value, folderParent(cat)));
   };

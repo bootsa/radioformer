@@ -20,7 +20,8 @@ export function matchesFilter(s: Station, f: StationFilter): boolean {
   if (f.language && !s.languages.includes(f.language)) return false;
   if (f.country && !s.countries.includes(f.country)) return false;
   if (f.location && !s.locations.includes(f.location)) return false;
-  if (f.tags.some((t) => !s.tags.includes(t))) return false;
+  // a station matches a tag when it has it or a tag below it (news matches news/international)
+  if (f.tags.some((t) => !s.tags.some((own) => own === t || own.startsWith(t + '/')))) return false;
   const text = norm(f.text.trim());
   if (!text) return true;
   return text.split(/\s+/).every((word) => norm([s.name, s.description, ...s.groups, ...s.locations, ...s.languages, ...s.countries.map(countryName), ...s.tags].join(' ')).includes(word));
@@ -32,6 +33,9 @@ export interface Facets {
   locations: [string, number][];
   tags: [string, number][];
 }
+
+/** "a/b/c" gives a, a/b and a/b/c. */
+export const tagLevels = (tag: string): string[] => tag.split('/').filter(Boolean).map((_, i, parts) => parts.slice(0, i + 1).join('/'));
 
 const count = (values: string[]): [string, number][] => {
   const m = new Map<string, number>();
@@ -45,7 +49,8 @@ export function facets(stations: Station[]): Facets {
     languages: count(stations.flatMap((s) => s.languages)),
     countries: count(stations.flatMap((s) => s.countries)),
     locations: count(stations.flatMap((s) => s.locations)),
-    tags: count(stations.flatMap((s) => s.tags)),
+    // every level of a tag path counts, so `news` includes what is under it
+    tags: count(stations.flatMap((s) => [...new Set(s.tags.flatMap(tagLevels))])),
   };
 }
 

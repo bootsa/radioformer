@@ -41,7 +41,14 @@
 		<div class="flex flex-wrap items-center gap-1" role="group" aria-label="Tags">
 			<span class="text-muted-foreground mr-1 text-xs">Tags</span>
 			{#each f.tags as [tag, n] (tag)}
-				<Button type="button" size="xs" variant={filter.tags.includes(tag) ? 'default' : 'outline'} aria-pressed={filter.tags.includes(tag)} onclick={() => toggleTag(tag)}>{tag} ({n})</Button>
+				<Button
+					type="button"
+					size="xs"
+					variant={filter.tags.includes(tag) ? 'default' : 'outline'}
+					aria-pressed={filter.tags.includes(tag)}
+					title={tag.includes('/') ? `${tag}: stations with this tag or one below it` : 'Stations with this tag or one below it'}
+					onclick={() => toggleTag(tag)}
+				>{tag.replaceAll('/', ' › ')} ({n})</Button>
 			{/each}
 		</div>
 	{/if}
