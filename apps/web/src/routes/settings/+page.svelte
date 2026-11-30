@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { hostnameFor } from '@radioformer/core';
 	import { toast } from 'svelte-sonner';
 	import { api, ApiError, type Settings } from '#lib/api.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -68,6 +69,9 @@
 					</div>
 					<Button type="submit" disabled={!session.admin || busy || name.trim() === settings.deviceName}>Save</Button>
 				</form>
+				{#if settings.deviceName && hostnameFor(settings.deviceName)}
+					<p class="mt-2 text-sm">Also on the network as <code>http://{hostnameFor(settings.deviceName)}.local/</code> (announced by mDNS, so no router entry is needed).</p>
+				{/if}
 				<p class="text-muted-foreground mt-2 text-xs">
 					The new name is used the next time an app asks for it. Apps that already know the radio may keep the old name until they reconnect or are restarted, and Home Assistant may show it as a new name.
 				</p>
