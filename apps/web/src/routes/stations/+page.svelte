@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { NowPlaying, RadioInfo, Station } from '@radioformer/core';
+	import { inFolder, type NowPlaying, type RadioInfo, type Station } from '@radioformer/core';
 	import { toast } from 'svelte-sonner';
 	import { api, ApiError, type DirectoryStation } from '#lib/api.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -7,6 +7,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import StationFolders from '#lib/components/app/StationFolders.svelte';
 	import TitleFormatEditor from '#lib/components/app/TitleFormatEditor.svelte';
 	import { session } from '#lib/stores/session.svelte.js';
 
@@ -79,6 +80,16 @@
 			toast.error(message(err));
 		} finally {
 			busy = false;
+		}
+	}
+
+	async function move(s: Station, folder: string) {
+		try {
+			const updated = await api.updateStation(s.id, inFolder(s, folder));
+			stations = (stations ?? []).map((x) => (x.id === updated.id ? updated : x));
+			toast.success(`"${s.name}" is now ${updated.collection ? `in "${updated.collection}"` : 'in no folder'}`);
+		} catch (e) {
+			toast.error(message(e));
 		}
 	}
 
@@ -185,21 +196,5 @@
 {#if stations === null}
 	<Skeleton class="h-32 w-full" />
 {:else}
-	<ul class="divide-y rounded-md border">
-		{#each stations as s (s.id)}
-			<li class="flex items-center gap-3 p-3">
-				<img src={s.logoId ? `/logo/${s.logoId}.png` : '/media/default.png'} alt="" class="size-10 rounded" loading="lazy" />
-				<div class="flex-1">
-					<div class="font-medium">{s.name}</div>
-					<div class="text-xs text-muted-foreground">
-						{s.collection || 'No folder'}{s.directoryId ? ' · has an original-directory id' : ''}{s.metadataSource ? ` · ${s.metadataSource}` : ''}
-					</div>
-				</div>
-				{#if session.admin}
-					<Button variant="outline" size="sm" onclick={() => edit(s)}>Edit</Button>
-					<Button variant="ghost" size="sm" onclick={() => remove(s)}>Delete</Button>
-				{/if}
-			</li>
-		{/each}
-	</ul>
+	<StationFolders {stations} admin={session.admin} onedit={edit} ondelete={remove} onmove={move} />
 {/if}
