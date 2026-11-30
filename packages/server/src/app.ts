@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
-import { APP_NAME, renderTitle, SCRIPT_SOURCE, scriptPage, Station, toDisplayText } from '@radioformer/core';
+import { APP_NAME, isInside, normalizeFolder, renderTitle, SCRIPT_SOURCE, scriptPage, Station, toDisplayText } from '@radioformer/core';
 import { handleXml } from '@radioformer/protocol-xml';
 import { connectStream } from '@radioformer/stream';
+import { z } from 'zod';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { clearSessionCookie, constantTimeEqual, isAdmin, setSessionCookie } from './auth.ts';
 import type { Config } from './config.ts';
@@ -23,7 +24,7 @@ import { RadioManager } from './radios.ts';
 export const VERSION = '0.1.0';
 
 type AppConfig = Pick<Config, 'WEB_DIR' | 'LOG_LEVEL' | 'ADMIN_TOKEN' | 'PUBLIC_URL' | 'ALLOW_PRIVATE_UPSTREAMS' | 'MAX_STREAMS'> &
-  Partial<Pick<Config, 'FSAPI_FACE_PORT' | 'FSAPI_FACE_PIN' | 'FSAPI_FACE_RADIO' | 'FSAPI_FACE_NAME' | 'FSAPI_FACE_ASSET_URL' | 'UPNP_FACE_PORT' | 'UPNP_FACE_NAME' | 'UPNP_FACE_RADIO' | 'UPNP_FACE_UUID' | 'UPNP_FACE_PUBLIC_URL' | 'UPNP_FACE_MODE' | 'UPNP_FACE_METADATA' | 'DISPLAY_PROFILE' | 'ROOT_FOLDERS'>>;
+  Partial<Pick<Config, 'FSAPI_FACE_PORT' | 'FSAPI_FACE_PIN' | 'FSAPI_FACE_RADIO' | 'FSAPI_FACE_NAME' | 'FSAPI_FACE_ASSET_URL' | 'UPNP_FACE_PORT' | 'UPNP_FACE_NAME' | 'UPNP_FACE_RADIO' | 'UPNP_FACE_UUID' | 'UPNP_FACE_PUBLIC_URL' | 'UPNP_FACE_MODE' | 'UPNP_FACE_METADATA' | 'DISPLAY_PROFILE' | 'DEV_FOLDERS'>>;
 
 function baseUrl(req: FastifyRequest, config: AppConfig): string {
   if (config.PUBLIC_URL) return config.PUBLIC_URL.replace(/\/$/, '');
@@ -35,6 +36,7 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
   const app = Fastify({ logger: config.LOG_LEVEL === 'silent' ? false : { level: config.LOG_LEVEL } });
   let active = 0;
 
+  const devFolders = (config.DEV_FOLDERS ?? 'TESTS').split(',').map((c) => c.trim()).filter(Boolean);
   const sourceKnown = (source: string): boolean => SCRIPT_SOURCE.test(source) || metadata.knows(source);
   const proxyThis = (s: Station): boolean => s.proxyMode === 'proxy' || (s.proxyMode === 'auto' && (s.transformer !== 'none' || s.metadataSource !== ''));
 
@@ -48,7 +50,8 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
     const foreignStation = !!search && /^\d+$/.test(search) && !(/^\d{10,19}$/.test(search) ? library.getStationByDirectoryId(search) : library.getStation(Number(search)));
     const res = foreignStation ? null : handleXml(url.pathname, url.searchParams, {
       library,
-      rootCollections: (config.ROOT_FOLDERS ?? '').split(',').map((c) => c.trim()).filter(Boolean),
+      dev: library.getSetting('dev') === 'true',
+      devFolders,
       url: (p) => `${base}${p}`,
       streamUrl: (s) => (proxyThis(s) ? `${base}/s/${s.id}` : s.streamUrl),
       logoUrl: (s) => (s.logoId ? `${base}/logo/${s.logoId}.png` : `${base}/media/default.png`),
@@ -237,6 +240,34 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
     if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
     const found = await searchDirectory(req.query.q ?? '');
     return found ?? reply.code(502).send({ error: 'the original directory did not answer' });
+  });
+  // ---- settings and folders ----
+  app.get('/api/v1/settings', async () => ({ dev: library.getSetting('dev') === 'true', devFolders }));
+  app.put('/api/v1/settings', async (req, reply) => {
+    const denied = requireAdmin(req);
+    if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
+    const body = z.object({ dev: z.boolean() }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: body.error.issues });
+    library.setSetting('dev', String(body.data.dev));
+    return { dev: body.data.dev, devFolders };
+  });
+  app.post('/api/v1/stations/move', async (req, reply) => {
+    const denied = requireAdmin(req);
+    if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
+    const body = z.object({ ids: z.array(z.number().int().positive()).min(1).max(500), folder: z.string().max(100) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: body.error.issues });
+    return { changed: library.setCollection(body.data.ids, body.data.folder) };
+  });
+  app.post('/api/v1/folders/move', async (req, reply) => {
+    const denied = requireAdmin(req);
+    if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
+    const body = z.object({ from: z.string().max(100), to: z.string().max(100) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: body.error.issues });
+    const from = normalizeFolder(body.data.from);
+    const to = normalizeFolder(body.data.to);
+    if (!from) return reply.code(400).send({ error: 'name the folder to move' });
+    if (to !== from && isInside(to, from)) return reply.code(400).send({ error: 'a folder cannot be moved into itself' });
+    return { changed: library.moveFolder(from, to) };
   });
   app.post('/api/v1/stations', async (req, reply) => {
     const denied = requireAdmin(req);

@@ -1,4 +1,4 @@
-import type { LibraryReader, Station } from '@radioformer/core';
+import { folderParent, isInside, normalizeFolder, topFolder, type LibraryReader, type Station } from '@radioformer/core';
 import { renderList, xmlText, type Item } from './xml.ts';
 
 export { renderList, xmlText } from './xml.ts';
@@ -13,8 +13,10 @@ export interface XmlContext {
   logoUrl(station: Station): string;
   /** Called with the radio's `mac` on every request that carries one. */
   radioSeen?(mac: string): void;
-  /** Folders shown at the top, next to "Radio stations", instead of inside it. */
-  rootCollections?: string[];
+  /** Developer mode: the screen above the folders is shown, with "Radio stations" and the dev folders next to each other. */
+  dev?: boolean;
+  /** Top-level folders that exist for development only (shown only in developer mode, and never inside "Radio stations"). */
+  devFolders?: string[];
 }
 
 export interface XmlResponse {
@@ -76,6 +78,15 @@ export function handleXml(path: string, query: URLSearchParams, ctx: XmlContext)
   // The radio logs in first, without a mac, and expects a fixed token back.
   if (LOGIN_PATH.test(path) && !mac) return ok(TOKEN);
 
+  const devParam = query.get('dev');
+  const dev = devParam === null ? ctx.dev === true : devParam !== 'false' && devParam !== '0';
+  const devFolders = ctx.devFolders ?? [];
+  const isDevFolder = (c: string) => devFolders.includes(topFolder(c));
+  /** The top of the folders you built: in developer mode it is "Radio stations"; otherwise it is the first screen. */
+  const treeTop = dev ? '/list?tid=1' : '/?go=initial';
+  const listUrl = (cat: string) => (cat === '' ? treeTop : `/list?tid=1&cat=${encodeURIComponent(cat)}`);
+  const back = (cat: string) => (cat === '' ? (dev ? '/?go=initial' : null) : isDevFolder(cat) && folderParent(cat) === '' ? '/?go=initial' : listUrl(folderParent(cat)));
+
   const searchType = query.get('sSearchtype');
   const search = query.get('Search');
   if ((searchType === '3' || searchType === '5') && search) {
@@ -83,30 +94,36 @@ export function handleXml(path: string, query: URLSearchParams, ctx: XmlContext)
     // long ids are those of the original directory; short ones are our own
     const station = /^\d{10,19}$/.test(search) ? ctx.library.getStationByDirectoryId(search) : Number.isFinite(id) ? ctx.library.getStation(id) : null;
     if (!station) return ok(renderList([previous(ctx, '/?go=initial'), dir(ctx, 'No item found for this ID!', '/?go=initial')]));
-    const items: Item[] = [];
-    if (station.collection) items.push(previous(ctx, `/list?tid=1&cat=${encodeURIComponent(station.collection)}`));
-    else items.push(previous(ctx, '/list?tid=1'));
-    items.push(stationItem(ctx, station, true));
-    return ok(renderList(items));
+    const at = normalizeFolder(station.collection);
+    return ok(renderList([previous(ctx, listUrl(at)), stationItem(ctx, station, true)]));
   }
 
-  if (path === '/list') {
-    const cat = query.get('cat');
-    const top = new Set(ctx.rootCollections ?? []);
-    const stations = ctx.library.listStations(cat ?? undefined);
-    const items: Item[] = [];
-    items.push(previous(ctx, cat && !top.has(cat) ? '/list?tid=1' : '/?go=initial'));
-    if (!cat) for (const c of ctx.library.listCollections()) if (!top.has(c)) items.push(dir(ctx, c, `/list?tid=1&cat=${encodeURIComponent(c)}`));
-    const rest = (cat ? stations : stations.filter((s) => !s.collection)).map((s) => stationItem(ctx, s, false));
-    const { shown, total } = paged([...items.slice(1), ...rest], query);
-    return ok(renderList([items[0]!, ...shown], total));
-  }
+  /** What is directly inside a folder: its sub-folders, then its stations. */
+  const level = (cat: string, withBack: boolean): XmlResponse => {
+    const children = new Set<string>();
+    for (const raw of ctx.library.listCollections()) {
+      const c = normalizeFolder(raw);
+      if (!c || c === cat || !isInside(c, cat)) continue;
+      if (!isDevFolder(cat) && isDevFolder(c)) continue; // dev folders are not part of the folders you built
+      const rest = cat === '' ? c : c.slice(cat.length + 1);
+      children.add(cat === '' ? rest.split('/')[0]! : `${cat}/${rest.split('/')[0]!}`);
+    }
+    const dirs = [...children].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true })).map((c) => dir(ctx, c.slice(c.lastIndexOf('/') + 1), listUrl(c)));
+    const own = ctx.library.listStations(cat).filter((s) => normalizeFolder(s.collection) === cat).map((s) => stationItem(ctx, s, false));
+    const { shown, total } = paged([...dirs, ...own], query);
+    const target = withBack ? back(cat) : null;
+    return ok(renderList([...(target ? [previous(ctx, target)] : []), ...shown], total));
+  };
 
-  // Root menu, shown for the first request after login and whenever nothing else matches.
+  if (path === '/list') return level(normalizeFolder(query.get('cat') ?? ''), true);
+
+  // First screen, shown for the first request after login and whenever nothing else matches.
   const rootPath = path === '' || path === '/' || path === '/index';
   if (LOGIN_PATH.test(path) || (rootPath && (mac || query.get('go') === 'initial'))) {
-    const top = (ctx.rootCollections ?? []).filter((c) => ctx.library.listCollections().includes(c));
-    return ok(renderList([dir(ctx, 'Radio stations', '/list?tid=1'), ...top.map((c) => dir(ctx, c, `/list?tid=1&cat=${encodeURIComponent(c)}`))]));
+    if (!dev) return level('', false);
+    const existing = new Set(ctx.library.listCollections().map((c) => topFolder(normalizeFolder(c))));
+    const extras = devFolders.filter((f) => existing.has(f));
+    return ok(renderList([dir(ctx, 'Radio stations', '/list?tid=1'), ...extras.map((f) => dir(ctx, f, listUrl(f)))]));
   }
   return null;
 }

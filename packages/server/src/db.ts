@@ -55,6 +55,9 @@ const MIGRATIONS: string[] = [
   ALTER TABLE station ADD COLUMN directory_id TEXT NOT NULL DEFAULT '';
   CREATE UNIQUE INDEX station_directory_id ON station(directory_id) WHERE directory_id <> '';
   `,
+  `
+  CREATE TABLE setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  `,
 ];
 
 export function openDb(file: string): DatabaseSync {

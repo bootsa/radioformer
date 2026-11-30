@@ -30,21 +30,71 @@ test('login without a mac returns the fixed token', () => {
   assert.equal(r.contentType, 'text/plain;charset=UTF-8');
 });
 
-test('login with a mac returns the root menu and remembers the radio', () => {
+test('login with a mac shows the folders and unfiled stations directly, and remembers the radio', () => {
   const r = handleXml('/setupapp/Roberts/asp/BrowseXML/loginXML.asp', q('gofile=&mac=e011516159f8bb18bfdaae427f54ac93&dlang=eng&fver=8&ven=rob29'), ctx)!;
-  assert.match(r.body, /<ItemCount>1<\/ItemCount>/);
-  assert.match(r.body, /<Title>Radio stations<\/Title>/);
-  assert.match(r.body, /<UrlDir>http:\/\/radio\.test:8080\/list\?tid=1<\/UrlDir>/);
+  assert.match(r.body, /<Title>Portugal<\/Title>/);
+  assert.match(r.body, /<UrlDir>http:\/\/radio\.test:8080\/list\?tid=1&amp;cat=Portugal<\/UrlDir>/);
+  assert.match(r.body, /<StationName>FIP<\/StationName>/);
+  assert.doesNotMatch(r.body, /Radio stations/);
+  assert.doesNotMatch(r.body, /<ItemType>Previous<\/ItemType>/); // this is the first screen
   assert.deepEqual(seen, ['e011516159f8bb18bfdaae427f54ac93']);
 });
 
-test('the list shows collections first, then stations that are in no collection', () => {
-  const r = handleXml('/list', q('tid=1&startItems=1&endItems=100&mac=aa'), ctx)!;
+test('in developer mode the first screen has "Radio stations" and the dev folders side by side', () => {
+  const r = handleXml('/', q('go=initial&mac=aa'), { ...ctx, dev: true, devFolders: ['Portugal', 'Missing'] })!;
+  assert.match(r.body, /<Title>Radio stations<\/Title>/);
+  assert.match(r.body, /<UrlDir>http:\/\/radio\.test:8080\/list\?tid=1<\/UrlDir>/);
+  assert.match(r.body, /<Title>Portugal<\/Title>/);
+  assert.doesNotMatch(r.body, /Missing/); // only dev folders that exist
+  assert.match(r.body, /<ItemCount>2<\/ItemCount>/);
+  const inside = handleXml('/list', q('tid=1'), { ...ctx, dev: true, devFolders: ['Portugal'] })!;
+  assert.match(inside.body, /<ItemType>Previous<\/ItemType>/);
+  assert.doesNotMatch(inside.body, /<Title>Portugal<\/Title>/); // not inside "Radio stations"
+  assert.match(inside.body, /<StationName>FIP<\/StationName>/);
+  const off = handleXml('/', q('go=initial&mac=aa'), { ...ctx, devFolders: ['Portugal'] })!;
+  assert.doesNotMatch(off.body, /Portugal/); // switched off: the dev folder is nowhere
+  const query = handleXml('/', q('go=initial&mac=aa&dev=true'), { ...ctx, devFolders: ['Portugal'] })!;
+  assert.match(query.body, /<Title>Radio stations<\/Title>/); // a ?dev attribute turns it on for a request
+  assert.doesNotMatch(handleXml('/', q('go=initial&mac=aa&dev=false'), { ...ctx, dev: true, devFolders: ['Portugal'] })!.body, /Radio stations/);
+});
+
+test('the list shows folders first, then the stations that are in no folder (with a way back in developer mode)', () => {
+  const r = handleXml('/list', q('tid=1&startItems=1&endItems=100&mac=aa'), { ...ctx, dev: true })!;
   assert.match(r.body, /<ItemType>Previous<\/ItemType>/);
   assert.match(r.body, /<Title>Portugal<\/Title>/);
   assert.match(r.body, /<StationName>FIP<\/StationName>/);
   assert.doesNotMatch(r.body, /M80/);
   assert.doesNotMatch(r.body, /StationUrl/); // list entries are summaries
+});
+
+test('folders nest: a folder lists its sub-folders and its own stations, and each level leads back to its parent', () => {
+  const nested: Station[] = [
+    Station.parse({ id: 2000, name: 'Radio 2', streamUrl: 'http://x/2', collection: 'UK/BBC' }),
+    Station.parse({ id: 2001, name: 'Heart', streamUrl: 'http://x/3', collection: 'UK' }),
+    Station.parse({ id: 2002, name: 'Radio 4', streamUrl: 'http://x/4', collection: 'UK/BBC/Talk' }),
+  ];
+  const lib: LibraryReader = {
+    listStations: (c) => nested.filter((s) => c === undefined || s.collection === c),
+    getStation: (id) => nested.find((s) => s.id === id) ?? null,
+    getStationByDirectoryId: () => null,
+    listCollections: () => ['UK', 'UK/BBC', 'UK/BBC/Talk'],
+  };
+  const c = { ...ctx, library: lib };
+  const top = handleXml('/', q('go=initial&mac=aa'), c)!.body;
+  assert.match(top, /<Title>UK<\/Title>/);
+  assert.doesNotMatch(top, /BBC/); // only the folders directly inside
+  const uk = handleXml('/list', q('tid=1&cat=UK'), c)!.body;
+  assert.match(uk, /<Title>BBC<\/Title>/);
+  assert.match(uk, /cat=UK%2FBBC/);
+  assert.match(uk, /<StationName>Heart<\/StationName>/);
+  assert.doesNotMatch(uk, /Radio 2|Talk/);
+  assert.match(uk, /<UrlPrevious>http:\/\/radio\.test:8080\/\?go=initial<\/UrlPrevious>/); // a top-level folder leads back to the first screen
+  const bbc = handleXml('/list', q('tid=1&cat=UK%2FBBC'), c)!.body;
+  assert.match(bbc, /<Title>Talk<\/Title>/);
+  assert.match(bbc, /<StationName>Radio 2<\/StationName>/);
+  assert.match(bbc, /<UrlPrevious>[^<]*cat=UK<\/UrlPrevious>/); // a sub-folder leads back to its parent
+  const detail = handleXml('/setupapp/Roberts/asp/BrowseXML/Search.asp', q('sSearchtype=3&Search=2000&mac=aa'), c)!.body;
+  assert.match(detail, /<UrlPrevious>[^<]*cat=UK%2FBBC<\/UrlPrevious>/);
 });
 
 test('a collection lists its stations', () => {
@@ -86,18 +136,4 @@ test('a station with a directory id is shown, and found, under that id', () => {
   const detail = handleXml('/setupapp/Roberts/asp/BrowseXML/Search.asp', q('sSearchtype=3&Search=4779848458711058&mac=e011516159f8bb18bfdaae427f54ac93'), ctx)!.body;
   assert.match(detail, /FIP Jazz/);
   assert.match(detail, /<StationId>4779848458711058<\/StationId>/);
-});
-
-test('folders chosen for the top are listed next to "Radio stations", and lead back there', () => {
-  const top = { ...ctx, rootCollections: ['Portugal', 'Nonexistent'] };
-  const root = handleXml('/', q('go=initial&mac=e011516159f8bb18bfdaae427f54ac93'), top)!.body;
-  assert.match(root, /<Title>Radio stations<\/Title>/);
-  assert.match(root, /<Title>Portugal<\/Title>/);
-  assert.doesNotMatch(root, /Nonexistent/); // only folders that exist
-  const list = handleXml('/list', q('tid=1'), top)!.body;
-  assert.doesNotMatch(list, /<Title>Portugal<\/Title>/); // no longer inside "Radio stations"
-  const folder = handleXml('/list', q('tid=1&cat=Portugal'), top)!.body;
-  assert.match(folder, /<UrlPrevious>[^<]*go=initial/); // back goes to the top
-  const normal = handleXml('/list', q('tid=1&cat=Portugal'), ctx)!.body;
-  assert.match(normal, /<UrlPrevious>[^<]*\/list\?tid=1</);
 });

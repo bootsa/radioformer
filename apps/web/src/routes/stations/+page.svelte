@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { inFolder, type NowPlaying, type RadioInfo, type Station } from '@radioformer/core';
+	import { normalizeFolder, type NowPlaying, type RadioInfo, type Station } from '@radioformer/core';
 	import { toast } from 'svelte-sonner';
 	import { api, ApiError, type DirectoryStation } from '#lib/api.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -7,7 +7,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
-	import StationFolders from '#lib/components/app/StationFolders.svelte';
+	import StationTree from '#lib/components/app/StationTree.svelte';
 	import TitleFormatEditor from '#lib/components/app/TitleFormatEditor.svelte';
 	import { session } from '#lib/stores/session.svelte.js';
 
@@ -83,11 +83,43 @@
 		}
 	}
 
-	async function move(s: Station, folder: string) {
+	async function moveStations(ids: number[], folder: string) {
 		try {
-			const updated = await api.updateStation(s.id, inFolder(s, folder));
-			stations = (stations ?? []).map((x) => (x.id === updated.id ? updated : x));
-			toast.success(`"${s.name}" is now ${updated.collection ? `in "${updated.collection}"` : 'in no folder'}`);
+			const { changed } = await api.moveStations(ids, folder);
+			toast.success(`${changed} ${changed === 1 ? 'station' : 'stations'} moved ${folder ? `to "${normalizeFolder(folder)}"` : 'to the top level'}`);
+			await load();
+		} catch (e) {
+			toast.error(message(e));
+		}
+	}
+
+	async function moveFolder(from: string, to: string) {
+		try {
+			const { changed } = await api.moveFolder(from, to);
+			toast.success(`Folder "${from}" is now "${to}" (${changed} ${changed === 1 ? 'station' : 'stations'} changed)`);
+			await load();
+		} catch (e) {
+			toast.error(message(e));
+		}
+	}
+
+	/** Developer mode is a setting kept on the server (it also decides what the radio shows); a ?dev in the address shows the dev folders here only. */
+	let dev = $state(false);
+	let devFolders = $state<string[]>([]);
+	const devFromAddress = typeof window !== 'undefined' && (() => {
+		const v = new URLSearchParams(window.location.search).get('dev');
+		return v !== null && v !== 'false' && v !== '0';
+	})();
+	$effect(() => {
+		api.settings().then((r) => {
+			dev = r.dev;
+			devFolders = r.devFolders;
+		}).catch(() => {});
+	});
+	async function setDev(on: boolean) {
+		try {
+			dev = (await api.setSettings({ dev: on })).dev;
+			toast.success(on ? 'Developer mode is on: the radio now shows the dev folders' : 'Developer mode is off');
 		} catch (e) {
 			toast.error(message(e));
 		}
@@ -128,6 +160,16 @@
 
 {#if !session.admin}
 	<p class="mb-4 text-sm text-muted-foreground">Sign in to change stations.</p>
+{:else}
+	<label class="mb-4 flex items-start gap-2 text-sm">
+		<input type="checkbox" class="mt-0.5 size-4" checked={dev} onchange={(e) => setDev(e.currentTarget.checked)} />
+		<span>
+			Developer mode
+			<span class="text-muted-foreground block text-xs">
+				Shows the folders for development ({devFolders.join(', ') || 'none'}) here and on the radio, where "Station list" then opens onto "Radio stations" next to them. Opening this page with <code>?dev</code> shows them here only.
+			</span>
+		</span>
+	</label>
 {/if}
 
 {#if draft}
@@ -196,5 +238,5 @@
 {#if stations === null}
 	<Skeleton class="h-32 w-full" />
 {:else}
-	<StationFolders {stations} admin={session.admin} onedit={edit} ondelete={remove} onmove={move} />
+	<StationTree {stations} admin={session.admin} {devFolders} showDev={dev || devFromAddress} onedit={edit} ondelete={remove} onmovestations={moveStations} onmovefolder={moveFolder} />
 {/if}

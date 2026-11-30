@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { Station, type LibraryReader } from '@radioformer/core';
+import { isInside, movedFolderPath, normalizeFolder, Station, type LibraryReader } from '@radioformer/core';
 
 interface Row {
   id: number;
@@ -101,7 +101,7 @@ export class SqliteLibrary implements LibraryReader {
         `INSERT INTO station (name, stream_url, logo_id, description, country, language, tags, transformer, proxy_mode, collection, metadata_source, title_template, directory_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(s.name, s.streamUrl, s.logoId, s.description, s.country, s.language, JSON.stringify(s.tags), s.transformer, s.proxyMode, s.collection, s.metadataSource, s.titleTemplate, s.directoryId);
+      .run(s.name, s.streamUrl, s.logoId, s.description, s.country, s.language, JSON.stringify(s.tags), s.transformer, s.proxyMode, normalizeFolder(s.collection), s.metadataSource, s.titleTemplate, s.directoryId);
     return this.getStation(Number(res.lastInsertRowid))!;
   }
 
@@ -110,8 +110,40 @@ export class SqliteLibrary implements LibraryReader {
       .prepare(
         `UPDATE station SET name=?, stream_url=?, logo_id=?, description=?, country=?, language=?, tags=?, transformer=?, proxy_mode=?, collection=?, metadata_source=?, title_template=?, directory_id=? WHERE id=?`,
       )
-      .run(s.name, s.streamUrl, s.logoId, s.description, s.country, s.language, JSON.stringify(s.tags), s.transformer, s.proxyMode, s.collection, s.metadataSource, s.titleTemplate, s.directoryId, id);
+      .run(s.name, s.streamUrl, s.logoId, s.description, s.country, s.language, JSON.stringify(s.tags), s.transformer, s.proxyMode, normalizeFolder(s.collection), s.metadataSource, s.titleTemplate, s.directoryId, id);
     return res.changes > 0 ? this.getStation(id) : null;
+  }
+
+  /** Puts the stations in a folder (empty for none); returns how many were changed. */
+  setCollection(ids: number[], folder: string): number {
+    const target = normalizeFolder(folder);
+    const set = this.#db.prepare('UPDATE station SET collection = ? WHERE id = ?');
+    let changed = 0;
+    for (const id of ids) changed += Number(set.run(target, id).changes);
+    return changed;
+  }
+
+  /** Moves or renames a folder: every station in it, or in a folder below it, gets the new path. Returns how many stations changed. */
+  moveFolder(from: string, to: string): number {
+    const source = normalizeFolder(from);
+    if (!source) return 0;
+    const rows = this.#db.prepare('SELECT id, collection FROM station').all() as unknown as { id: number; collection: string }[];
+    const set = this.#db.prepare('UPDATE station SET collection = ? WHERE id = ?');
+    let changed = 0;
+    for (const r of rows) {
+      if (!isInside(r.collection, source)) continue;
+      changed += Number(set.run(movedFolderPath(r.collection, source, normalizeFolder(to)), r.id).changes);
+    }
+    return changed;
+  }
+
+  getSetting(key: string): string | null {
+    const row = this.#db.prepare('SELECT value FROM setting WHERE key = ?').get(key) as { value: string } | undefined;
+    return row?.value ?? null;
+  }
+
+  setSetting(key: string, value: string): void {
+    this.#db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
   }
 
   deleteStation(id: number): boolean {

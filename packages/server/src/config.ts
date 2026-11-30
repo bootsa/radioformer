@@ -43,8 +43,8 @@ const Env = z.object({
   UPNP_FACE_METADATA: z.enum(['pass', 'blank']).default('pass'),
   /** Which characters the radio display can show, so titles can be adjusted (see docs/DISPLAYS.md). */
   DISPLAY_PROFILE: z.enum(['stream94i', 'none']).default('stream94i'),
-  /** Folders (comma separated) shown at the top of the station list, next to "Radio stations". */
-  ROOT_FOLDERS: z.string().max(300).default(''),
+  /** Top-level folders (comma separated) that exist for development: shown, on the radio and on the stations page, only in developer mode. */
+  DEV_FOLDERS: z.string().max(300).default('TESTS'),
   MAX_STREAMS: z.coerce.number().int().min(1).max(100).default(8),
 });
 export type Config = z.infer<typeof Env>;

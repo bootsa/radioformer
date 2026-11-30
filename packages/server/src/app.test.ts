@@ -65,8 +65,8 @@ test('a radio can log in, browse and fetch a station, and is remembered', async 
   const login = await app.inject({ url: '/setupapp/Roberts/asp/BrowseXML/loginXML.asp?token=0', headers: host });
   assert.equal(login.body, '<EncryptedToken>3a3f5ac48a1dab4e</EncryptedToken>');
   const root = await app.inject({ url: `/setupapp/Roberts/asp/BrowseXML/loginXML.asp?gofile=&mac=${MAC}&dlang=eng&fver=8&ven=rob29`, headers: host });
-  assert.match(root.body, /Radio stations/);
-  assert.match(root.body, /http:\/\/radio\.wifiradiofrontier\.com\/list\?tid=1/);
+  assert.match(root.body, /<StationName>FIP<\/StationName>/); // the first screen lists the stations directly
+  assert.doesNotMatch(root.body, /Radio stations/);
   const list = await app.inject({ url: `/list?tid=1&startItems=1&endItems=100&mac=${MAC}`, headers: host });
   assert.match(list.body, /<StationName>FIP<\/StationName>/);
   const detail = await app.inject({ url: `/?sSearchtype=3&Search=1000&mac=${MAC}&play`, headers: host });
@@ -257,6 +257,41 @@ test('a script station sends its own text, as written, and a normal station has 
     assert.ok(feed.rawPayload.toString('utf8').includes("StreamTitle='Ana \"Song\" - live';")); // curly quotes and the dash cleaned for the display
   } finally {
     fake.close();
+    await app.close();
+  }
+});
+
+test('folders: stations and whole folders are moved, nesting is allowed, and developer mode is a setting', async () => {
+  const { app, library } = await setup();
+  const base = { logoId: null, description: '', country: '', language: '', tags: [], transformer: 'none' as const, proxyMode: 'direct' as const, metadataSource: '', titleTemplate: '', directoryId: '' };
+  const mk = (name: string, collection: string) => library.createStation({ ...base, name, streamUrl: `http://x/${name}`, collection });
+  const a = mk('A', 'UK/BBC');
+  const b = mk('B', 'UK');
+  const c = mk('C', '');
+  const t = mk('T', 'TESTS');
+  try {
+    const denied = await app.inject({ method: 'POST', url: '/api/v1/stations/move', payload: { ids: [c.id], folder: 'X' } });
+    assert.equal(denied.statusCode, 401);
+    const moved = await app.inject({ method: 'POST', url: '/api/v1/stations/move', headers: auth, payload: { ids: [b.id, c.id], folder: ' World / Europe ' } });
+    assert.equal(moved.json().changed, 2);
+    assert.equal(library.getStation(c.id)?.collection, 'World/Europe');
+    const folder = await app.inject({ method: 'POST', url: '/api/v1/folders/move', headers: auth, payload: { from: 'UK', to: 'World/Europe/UK' } });
+    assert.equal(folder.json().changed, 1); // only A is under UK now (B went to World/Europe)
+    assert.equal(library.getStation(a.id)?.collection, 'World/Europe/UK/BBC');
+    const loop = await app.inject({ method: 'POST', url: '/api/v1/folders/move', headers: auth, payload: { from: 'World', to: 'World/Europe/Inner' } });
+    assert.equal(loop.statusCode, 400);
+    // the radio: TESTS only in developer mode
+    const first = await app.inject({ url: `/?go=initial&mac=${MAC}`, headers: { host: 'radio.test' } });
+    assert.match(first.body, /<Title>World<\/Title>/);
+    assert.doesNotMatch(first.body, /TESTS/);
+    assert.equal((await app.inject('/api/v1/settings')).json().dev, false);
+    const on = await app.inject({ method: 'PUT', url: '/api/v1/settings', headers: auth, payload: { dev: true } });
+    assert.equal(on.json().dev, true);
+    const dev = await app.inject({ url: `/?go=initial&mac=${MAC}`, headers: { host: 'radio.test' } });
+    assert.match(dev.body, /<Title>Radio stations<\/Title>/);
+    assert.match(dev.body, /<Title>TESTS<\/Title>/);
+    assert.equal(library.getStation(t.id)?.collection, 'TESTS');
+  } finally {
     await app.close();
   }
 });
