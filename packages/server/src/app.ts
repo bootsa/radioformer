@@ -56,7 +56,8 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
       streamUrl: (s) => (proxyThis(s) ? `${base}/s/${s.id}` : s.streamUrl),
       logoUrl: (s) => (s.logoId ? `${base}/logo/${s.logoId}.png` : `${base}/media/default.png`),
       radioSeen: (mac) => {
-        if (/^[0-9a-f]{28,40}$/.test(mac)) library.touchRadio(mac, req.ip);
+        // a real radio id: not made of zeros (what test requests and lookups on our own behalf use)
+        if (/^(?!0+$)[0-9a-f]{28,40}$/.test(mac)) library.touchRadio(mac, req.ip);
       },
     });
     if (!res) {

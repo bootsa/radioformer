@@ -335,3 +335,16 @@ test('the device name is a setting, shared by the control interface and the medi
     await app.close();
   }
 });
+
+test('a device id made only of zeros is not registered as a radio', async () => {
+  const { app, library } = await setup();
+  library.createStation({ name: 'FIP', streamUrl: 'https://icecast.radiofrance.fr/fip-hifi.aac', logoId: null, description: '', countries: [], languages: [], tags: [], transformer: 'none', proxyMode: 'auto', groups: [], metadataSource: '', titleTemplate: '', directoryId: '', locations: [] });
+  try {
+    await app.inject({ url: `/?sSearchtype=3&Search=1000&mac=${'0'.repeat(32)}`, headers: { host: 'radio.test' } });
+    assert.equal(((await app.inject({ url: '/api/v1/radios', headers: auth })).json() as unknown[]).length, 0);
+    await app.inject({ url: `/?sSearchtype=3&Search=1000&mac=${MAC}`, headers: { host: 'radio.test' } });
+    assert.equal(((await app.inject({ url: '/api/v1/radios', headers: auth })).json() as unknown[]).length, 1);
+  } finally {
+    await app.close();
+  }
+});
