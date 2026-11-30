@@ -5,6 +5,7 @@ import type { NowPlaying } from '@radioformer/core';
  * `PAGE_SECONDS`, cycling through candidate characters, so someone watching the display can report what each does.
  *   test:lines    different characters that might start a new line
  *   test:charset  pages of letters and symbols from many alphabets
+ *   test:charsetall all of those pages in one title that never changes, followed by numbered ruler lines (finds the longest title a display shows)
  *   test:charset5 five of those pages at a time, one per line, changing every `LONG_PAGE_SECONDS` (for text that scrolls)
  */
 export const PAGE_SECONDS = 10;
@@ -81,7 +82,22 @@ function group(nowSec: number): string {
   return `Group ${g + 1}/${groups}\n${lines.join('\n')}`;
 }
 
+/** The longest title the metadata format carries is 4080 bytes including `StreamTitle='...';`. */
+export const MAX_TEST_TITLE_BYTES = 4000;
+
+/** Every character page, one per line, then ruler lines `@0840 ----` whose number is the character position, up to the format's limit. */
+export function allPages(): string {
+  let text = `All ${CHARSET.length} pages`;
+  CHARSET.forEach(([label, chars], i) => (text += `\n${i + 1}/${CHARSET.length} ${label}: ${chars}`));
+  for (let n = 1; ; n++) {
+    const line = `\n@${String([...text].length + 1).padStart(4, '0')} ${'-'.repeat(30)}`;
+    if (Buffer.byteLength(text + line, 'utf8') > MAX_TEST_TITLE_BYTES) break;
+    text += line;
+  }
+  return text;
+}
+
 export function testFeed(kind: string, nowSec = Math.floor(Date.now() / 1000)): NowPlaying {
-  const title = kind === 'charset5' ? group(nowSec) : page(kind === 'charset' ? 'charset' : 'lines', nowSec);
+  const title = kind === 'charsetall' ? allPages() : kind === 'charset5' ? group(nowSec) : page(kind === 'charset' ? 'charset' : 'lines', nowSec);
   return { title, track: null, programme: null, previous: [], next: null, fetchedAt: nowSec };
 }
