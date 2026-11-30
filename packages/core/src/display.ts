@@ -51,8 +51,76 @@ export function shortenTitle(text: string, limit: TitleLimit | number): string {
   return room.slice(0, cut).join('').replace(/[\s,;:.\-]+$/, '') + '...';
 }
 
+/** Look-alikes for common punctuation and symbols. */
+const LOOKALIKE: Record<string, string> = {
+  '‘': "'",
+  '’': "'",
+  '‚': "'",
+  '‛': "'",
+  '′': "'",
+  '´': "'",
+  '“': '"',
+  '”': '"',
+  '„': '"',
+  '‟': '"',
+  '″': '"',
+  '–': '-',
+  '—': '-',
+  '―': '-',
+  '−': '-',
+  '‐': '-',
+  '‑': '-',
+  '…': '...',
+  '•': '-',
+  '‣': '-',
+  '●': '-',
+  '‹': '<',
+  '›': '>',
+  '«': '<<',
+  '»': '>>',
+  '™': '(TM)',
+  '‰': '%',
+  ' ': ' ',
+  ' ': ' ',
+  ' ': ' ',
+  ' ': ' ',
+  ' ': ' ',
+  ' ': '\n',
+  ' ': '\n',
+  '\u0085': '\n',
+  'Đ': 'D',
+  '←': '<-',
+  '→': '->',
+  '↔': '<->',
+  '♪': '*',
+  '♫': '*',
+  '♥': '*',
+  '★': '*',
+  '☆': '*',
+  '✓': 'v',
+  '✗': 'x',
+};
+
+const CYRILLIC: Record<string, string> = Object.fromEntries(
+  (
+    'А A,Б B,В V,Г G,Д D,Е E,Ё Yo,Ж Zh,З Z,И I,Й Y,К K,Л L,М M,Н N,О O,П P,Р R,С S,Т T,У U,Ф F,Х Kh,Ц Ts,Ч Ch,Ш Sh,Щ Shch,Ъ ,Ы Y,Ь ,Э E,Ю Yu,Я Ya,І I,Ї Yi,Є Ye,Ґ G,' +
+    'а a,б b,в v,г g,д d,е e,ё yo,ж zh,з z,и i,й y,к k,л l,м m,н n,о o,п p,р r,с s,т t,у u,ф f,х kh,ц ts,ч ch,ш sh,щ shch,ъ ,ы y,ь ,э e,ю yu,я ya,і i,ї yi,є ye,ґ g'
+  )
+    .split(',')
+    .map((p) => [p[0]!, p.slice(2)]),
+);
+
+const GREEK: Record<string, string> = Object.fromEntries(
+  (
+    'Α A,Β V,Γ G,Δ D,Ε E,Ζ Z,Η I,Θ Th,Ι I,Κ K,Λ L,Μ M,Ν N,Ξ X,Ο O,Π P,Ρ R,Σ S,Τ T,Υ Y,Φ F,Χ Ch,Ψ Ps,Ω O,' +
+    'α a,β v,γ g,δ d,ε e,ζ z,η i,θ th,ι i,κ k,λ l,μ m,ν n,ξ x,ο o,π p,ρ r,σ s,ς s,τ t,υ y,φ f,χ ch,ψ ps,ω o'
+  )
+    .split(',')
+    .map((p) => [p[0]!, p.slice(2)]),
+);
+
 /** Characters that are not shown at all (joiners, variation selectors, byte order marks). */
-const INVISIBLE = /[​-‍⁠︀-️﻿­]/u;
+const INVISIBLE = /[\u200b-\u200d\u2060\ufe00-\ufe0f\ufeff\u00ad]/u;
 
 function replacement(ch: string, ok: (cp: number) => boolean): string {
   const direct = LOOKALIKE[ch] ?? CYRILLIC[ch] ?? GREEK[ch];
