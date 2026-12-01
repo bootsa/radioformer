@@ -366,3 +366,54 @@ test('radio models can be imported from the page, listed and removed', async () 
   assert.deepEqual((await app.inject('/api/v1/models')).json().imported, []);
   await app.close();
 });
+
+const FEED_XML = `<rss><channel><title>The Show</title><description>About</description>
+<item><title>Ep two</title><guid>2</guid><pubDate>Tue, 02 Jan 2024 10:00:00 GMT</pubDate><enclosure url="https://cdn.example/2.mp3" type="audio/mpeg"/><itunes:duration>600</itunes:duration></item>
+<item><title>Ep one</title><guid>1</guid><pubDate>Mon, 01 Jan 2024 10:00:00 GMT</pubDate><enclosure url="https://cdn.example/1.mp3" type="audio/mpeg"/></item></channel></rss>`;
+
+async function podcastSetup() {
+  const library = new SqliteLibrary(openDb(':memory:'));
+  const fetched: string[] = [];
+  const app = await buildApp(
+    { WEB_DIR: '/does/not/exist', LOG_LEVEL: 'silent', ADMIN_TOKEN: TOKEN, ALLOW_PRIVATE_UPSTREAMS: false, MAX_STREAMS: 2 } as Parameters<typeof buildApp>[0],
+    library,
+    { fetchText: async (url) => (fetched.push(url), url.includes('bad') ? '<rss><channel><title>x</title></channel></rss>' : FEED_XML) },
+  );
+  return { app, library, fetched };
+}
+
+test('podcasts: add by feed address, list, episodes, remove', async () => {
+  const { app } = await podcastSetup();
+  const feed = 'https://pod.example/feed.xml';
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/podcasts', payload: { url: feed } })).statusCode, 401);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/podcasts', headers: auth, payload: { url: 'nonsense' } })).statusCode, 400);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/podcasts', headers: auth, payload: { url: 'https://pod.example/bad.xml' } })).statusCode, 400); // no episodes
+  const add = await app.inject({ method: 'POST', url: '/api/v1/podcasts', headers: auth, payload: { url: feed } });
+  assert.equal(add.statusCode, 201);
+  assert.deepEqual([add.json().title, add.json().episodes], ['The Show', 2]);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/podcasts', headers: auth, payload: { url: feed } })).json().episodes, 2); // again: no duplicates
+  assert.equal((await app.inject('/api/v1/podcasts')).json().length, 1);
+  const eps = (await app.inject(`/api/v1/podcasts/${add.json().id}/episodes`)).json();
+  assert.deepEqual(eps.map((e: { title: string }) => e.title), ['Ep two', 'Ep one']);
+  const imp = await app.inject({ method: 'POST', url: '/api/v1/podcasts/import-opml', headers: auth, payload: { opml: '<opml><body><outline text="A" xmlUrl="https://pod2.example/feed"/><outline text="B" xmlUrl="https://pod.example/bad.xml"/></body></opml>' } });
+  assert.deepEqual([imp.json().added, imp.json().failed.length], [['The Show'], 1]);
+  assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/podcasts/${add.json().id}`, headers: auth })).statusCode, 200);
+  assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/podcasts/${add.json().id}`, headers: auth })).statusCode, 404);
+  await app.close();
+});
+
+test('podcasts show on the radio as a folder with episodes that look like stations', async () => {
+  const { app } = await podcastSetup();
+  await app.inject({ method: 'POST', url: '/api/v1/podcasts', headers: auth, payload: { url: 'https://pod.example/feed.xml' } });
+  const root = (await app.inject({ url: `/setupapp/Roberts/asp/BrowseXML/loginXML.asp?gofile=&mac=${MAC}&dlang=eng`, headers: { host: 'radio.test' } })).body;
+  assert.match(root, /<Title>Podcasts<\/Title>/);
+  const list = (await app.inject('/list?tid=1&pod=list')).body;
+  assert.match(list, /<Title>The Show<\/Title>/);
+  const eps = (await app.inject('/list?tid=1&pod=1')).body;
+  assert.match(eps, /<StationName>Ep two<\/StationName>/);
+  assert.match(eps, /<StationId>10000000[12]<\/StationId>/);
+  const one = (await app.inject({ url: '/?sSearchtype=3&Search=100000001', headers: { host: 'radio.test' } })).body;
+  assert.match(one, /<StationUrl>[^<]*\/e\/1<\/StationUrl>/);
+  assert.match(one, /<StationFormat>Podcast<\/StationFormat>/);
+  await app.close();
+});

@@ -1,10 +1,20 @@
-import { buildGroupTree, countryName, facets, folderParent, languageName, normalizeFolder, topFolder, type GroupNode, type LibraryReader, type Station } from '@radioformer/core';
+import { buildGroupTree, countryName, EPISODE_ID_BASE, facets, folderParent, languageName, normalizeFolder, topFolder, type GroupNode, type LibraryReader, type Station } from '@radioformer/core';
 import { renderList, xmlText, type Item } from './xml.ts';
 
 export { renderList, xmlText } from './xml.ts';
 
+/** What the radio protocol needs to know about podcasts. */
+export interface PodcastReader {
+  listPodcasts(): { id: number; title: string; episodes: number }[];
+  getPodcast(id: number): { id: number; title: string; imageUrl: string } | null;
+  listEpisodes(podcastId: number, limit?: number): { id: number; podcastId: number; title: string; published: number; duration: number; description: string; mime: string }[];
+  getEpisode(id: number): { id: number; podcastId: number; title: string; published: number; duration: number; description: string; mime: string } | null;
+}
+
 export interface XmlContext {
   library: LibraryReader;
+  /** Podcasts, when there are any: shown as a "Podcasts" folder. */
+  podcasts?: PodcastReader;
   /** Absolute URL for a path on this server, as the radio reaches it (`http://host:port/...`). */
   url(path: string): string;
   /** Where the radio should fetch the audio of a station (direct upstream or our proxy). */
@@ -44,6 +54,26 @@ function stationItem(ctx: XmlContext, s: Station, detail: boolean): Item {
     StationLocation: 'Earth',
     StationBandWidth: 32,
     StationMime: 'MP3',
+    Relia: 5,
+  };
+}
+
+type EpisodeLike = NonNullable<ReturnType<PodcastReader['getEpisode']>>;
+/** An episode looks like a station to the radio: its id is a long one (see EPISODE_ID_BASE) and its address is our own episode proxy. */
+function episodeItem(ctx: XmlContext, e: EpisodeLike, detail: boolean): Item {
+  const base: Item = { ItemType: 'Station', StationId: EPISODE_ID_BASE + e.id, StationName: xmlText(e.title) };
+  if (!detail) return base;
+  const when = e.published ? new Date(e.published).toISOString().slice(0, 10) : '';
+  const mins = e.duration ? `${Math.round(e.duration / 60)} min` : '';
+  return {
+    ...base,
+    StationUrl: xmlText(ctx.url(`/e/${e.id}`), 2000),
+    StationDesc: xmlText([when, mins, e.description].filter(Boolean).join(' - ')),
+    Logo: xmlText(ctx.url('/media/default.png'), 2000),
+    StationFormat: 'Podcast',
+    StationLocation: 'Earth',
+    StationBandWidth: 64,
+    StationMime: /mp4|aac|m4a/i.test(e.mime) ? 'AAC' : 'MP3',
     Relia: 5,
   };
 }
@@ -108,9 +138,24 @@ export function handleXml(path: string, query: URLSearchParams, ctx: XmlContext)
     const dirs = (node?.children ?? []).map((c) => dir(ctx, c.label, urlOf(c.value ?? '')));
     const own = (node?.stations ?? []).map((s) => stationItem(ctx, s, false));
     const withBrowse = cat === '' && urlOf === listUrl && normal.length > 0 ? [dir(ctx, 'Browse', browseUrl('index'))] : [];
-    const { shown, total } = paged([...withBrowse, ...dirs, ...own], query);
+    const withPodcasts = cat === '' && urlOf === listUrl && (ctx.podcasts?.listPodcasts().length ?? 0) > 0 ? [dir(ctx, 'Podcasts', podcastUrl('list'))] : [];
+    const { shown, total } = paged([...withBrowse, ...withPodcasts, ...dirs, ...own], query);
     return ok(renderList([...(back ? [previous(ctx, back)] : []), ...shown], total));
   };
+
+  const podcastUrl = (which: string) => `/list?tid=1&pod=${which}`;
+  if (path === '/list' && query.get('pod') && ctx.podcasts) {
+    const which = query.get('pod')!;
+    if (which === 'list') {
+      const { shown, total } = paged(ctx.podcasts.listPodcasts().map((p) => dir(ctx, p.title, podcastUrl(String(p.id)))), query);
+      return ok(renderList([previous(ctx, treeTop), ...shown], total));
+    }
+    const id = /^\d{1,9}$/.test(which) ? Number(which) : NaN;
+    const podcast = Number.isFinite(id) ? ctx.podcasts.getPodcast(id) : null;
+    const episodes = podcast ? ctx.podcasts.listEpisodes(podcast.id, MAX_ITEMS) : [];
+    const { shown, total } = paged(episodes.map((e) => episodeItem(ctx, { ...e }, false)), query);
+    return ok(renderList([previous(ctx, podcastUrl('list')), ...shown], total));
+  }
 
   /** "Browse": the stations by language, country, tag or location, and inside each, your groups. */
   const BROWSE = [
@@ -163,6 +208,11 @@ export function handleXml(path: string, query: URLSearchParams, ctx: XmlContext)
   const search = query.get('Search');
   if ((searchType === '3' || searchType === '5') && search) {
     const id = /^\d{1,9}$/.test(search) ? Number(search) : NaN;
+    if (Number.isFinite(id) && id >= EPISODE_ID_BASE) {
+      const episode = ctx.podcasts?.getEpisode(id - EPISODE_ID_BASE) ?? null;
+      if (!episode) return ok(renderList([previous(ctx, '/?go=initial'), dir(ctx, 'No item found for this ID!', '/?go=initial')]));
+      return ok(renderList([previous(ctx, podcastUrl(String(episode.podcastId))), episodeItem(ctx, episode, true)]));
+    }
     // long ids are those of the original directory; short ones are our own
     const station = /^\d{10,19}$/.test(search) ? ctx.library.getStationByDirectoryId(search) : Number.isFinite(id) ? ctx.library.getStation(id) : null;
     if (!station) return ok(renderList([previous(ctx, '/?go=initial'), dir(ctx, 'No item found for this ID!', '/?go=initial')]));

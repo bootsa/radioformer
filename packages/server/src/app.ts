@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
-import { APP_NAME, isInside, LIST_FIELDS, normalizeFolder, renderTitle, SCRIPT_SOURCE, scriptPage, Station, toDisplayText } from '@radioformer/core';
+import { APP_NAME, EPISODE_ID_BASE, isInside, LIST_FIELDS, normalizeFolder, renderTitle, SCRIPT_SOURCE, scriptPage, Station, toDisplayText } from '@radioformer/core';
 import { handleXml } from '@radioformer/protocol-xml';
 import { connectStream } from '@radioformer/stream';
 import { z } from 'zod';
@@ -21,6 +21,8 @@ import { rendererUuid } from './ssdp.ts';
 import { registerRadioRoutes } from './radio-routes.ts';
 import { RadioManager } from './radios.ts';
 import { ModelStore, fetchModelFile } from './models.ts';
+import { PodcastService, fetchPublicText } from './podcasts.ts';
+import { Readable } from 'node:stream';
 
 export const VERSION = '0.1.0';
 
@@ -32,12 +34,15 @@ function baseUrl(req: FastifyRequest, config: AppConfig): string {
   return `http://${req.headers.host ?? 'localhost'}`;
 }
 
-export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: { metadata?: MetadataHub } = {}): Promise<FastifyInstance> {
+export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: { metadata?: MetadataHub; fetchText?: (url: string) => Promise<string> } = {}): Promise<FastifyInstance> {
   const metadata = deps.metadata ?? new MetadataHub();
   const app = Fastify({ logger: config.LOG_LEVEL === 'silent' ? false : { level: config.LOG_LEVEL } });
   let active = 0;
 
   const models = new ModelStore(library);
+  const podcasts = new PodcastService(library, deps.fetchText ?? ((url) => fetchPublicText(url, config.ALLOW_PRIVATE_UPSTREAMS)));
+  podcasts.start();
+  app.addHook('onClose', async () => podcasts.stop());
   const devFolders = (config.DEV_FOLDERS ?? 'TESTS').split(',').map((c) => c.trim()).filter(Boolean);
   const sourceKnown = (source: string): boolean => SCRIPT_SOURCE.test(source) || metadata.knows(source);
   const proxyThis = (s: Station): boolean => s.proxyMode === 'proxy' || (s.proxyMode === 'auto' && (s.transformer !== 'none' || s.metadataSource !== ''));
@@ -49,9 +54,10 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
     // Presets and stations from the radio's original directory use long ids we don't own.
     // They, and any other request to the radio cloud we don't handle, go to the real service.
     const search = url.searchParams.get('Search');
-    const foreignStation = !!search && /^\d+$/.test(search) && !(/^\d{10,19}$/.test(search) ? library.getStationByDirectoryId(search) : library.getStation(Number(search)));
+    const foreignStation = !!search && /^\d+$/.test(search) && !(/^\d{10,19}$/.test(search) ? library.getStationByDirectoryId(search) : Number(search) >= EPISODE_ID_BASE && Number(search) < 1_000_000_000 ? library.getEpisode(Number(search) - EPISODE_ID_BASE) : library.getStation(Number(search)));
     const res = foreignStation ? null : handleXml(url.pathname, url.searchParams, {
       library,
+      podcasts: library,
       dev: library.getSetting('dev') === 'true',
       devFolders,
       url: (p) => `${base}${p}`,
@@ -260,6 +266,76 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
     if (body.data.serverName !== undefined) library.setSetting('serverName', body.data.serverName);
     return settings();
   });
+  // ---- podcasts ----
+  app.get('/api/v1/podcasts', async () => library.listPodcasts());
+  app.get<{ Params: { id: string } }>('/api/v1/podcasts/:id/episodes', async (req, reply) => {
+    const p = /^\d+$/.test(req.params.id) ? library.getPodcast(Number(req.params.id)) : null;
+    return p ? library.listEpisodes(p.id, 100) : reply.code(404).send({ error: 'unknown podcast' });
+  });
+  app.post('/api/v1/podcasts', async (req, reply) => {
+    const denied = requireAdmin(req);
+    if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
+    const body = z.object({ url: z.url({ protocol: /^https?$/ }) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: 'send the address of the podcast feed as url' });
+    try {
+      return reply.code(201).send(await podcasts.add(body.data.url));
+    } catch (err) {
+      return reply.code(400).send({ error: (err as Error).message });
+    }
+  });
+  app.post('/api/v1/podcasts/import-opml', async (req, reply) => {
+    const denied = requireAdmin(req);
+    if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
+    const body = z.object({ opml: z.string().max(2_000_000) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: 'send the contents of the OPML file as opml' });
+    return podcasts.importOpml(body.data.opml);
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/podcasts/:id/refresh', async (req, reply) => {
+    const denied = requireAdmin(req);
+    if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
+    const id = Number(req.params.id);
+    if (!library.getPodcast(id)) return reply.code(404).send({ error: 'unknown podcast' });
+    await podcasts.refresh(id);
+    return library.getPodcast(id);
+  });
+  app.delete<{ Params: { id: string } }>('/api/v1/podcasts/:id', async (req, reply) => {
+    const denied = requireAdmin(req);
+    if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
+    return library.deletePodcast(Number(req.params.id)) ? { ok: true } : reply.code(404).send({ error: 'unknown podcast' });
+  });
+  /** The audio of an episode, passed on from the podcast's server (the radios cannot always follow redirects or https). Ranges are passed on, so a player can skip. */
+  app.get<{ Params: { id: string } }>('/e/:id', async (req, reply) => {
+    const ep = /^\d+$/.test(req.params.id) ? library.getEpisode(Number(req.params.id)) : null;
+    if (!ep) return reply.code(404).send({ error: 'unknown episode' });
+    const ac = new AbortController();
+    req.raw.on('close', () => ac.abort());
+    const range = typeof req.headers.range === 'string' ? req.headers.range : '';
+    let res: Response | null = null;
+    try {
+      let at = ep.url;
+      for (let hop = 0; hop < 5 && res === null; hop++) {
+        await assertPublicUpstream(at, config.ALLOW_PRIVATE_UPSTREAMS);
+        const r = await fetch(at, { redirect: 'manual', signal: ac.signal, headers: { 'User-Agent': 'Radioformer', ...(range ? { Range: range } : {}) } });
+        if (r.status >= 300 && r.status < 400 && r.headers.get('location')) at = new URL(r.headers.get('location')!, at).toString();
+        else res = r;
+      }
+    } catch (err) {
+      req.log.warn({ episode: ep.id, err: String(err) }, 'episode upstream refused');
+      return reply.code(502).send({ error: 'could not reach the episode' });
+    }
+    if (!res || !res.body || (res.status !== 200 && res.status !== 206)) return reply.code(502).send({ error: 'the podcast server did not give the episode' });
+    const headers: Record<string, string> = { 'Content-Type': res.headers.get('content-type') || ep.mime, 'Accept-Ranges': res.headers.get('accept-ranges') || 'bytes', 'Cache-Control': 'no-store' };
+    for (const h of ['content-length', 'content-range']) {
+      const v = res.headers.get(h);
+      if (v) headers[h] = v;
+    }
+    reply.hijack();
+    reply.raw.writeHead(res.status, headers);
+    const body = Readable.fromWeb(res.body as never);
+    body.on('error', () => reply.raw.destroy());
+    body.pipe(reply.raw);
+  });
+
   // ---- radio models (what is special about each kind of radio) ----
   app.get('/api/v1/models', async () => models.list());
   app.post('/api/v1/models/import', async (req, reply) => {

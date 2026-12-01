@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { editList, isInside, movedFolderPath, normalizeFolder, normalizeStation, Station, type LibraryReader, type ListField, NewStation } from '@radioformer/core';
+import { editList, isInside, type Feed, movedFolderPath, normalizeFolder, normalizeStation, Station, type LibraryReader, type ListField, NewStation } from '@radioformer/core';
 
 export { NewStation };
 
@@ -63,6 +63,30 @@ export interface LogoRow {
   id: number;
   data: Buffer;
 }
+
+export interface PodcastRow {
+  id: number;
+  feedUrl: string;
+  title: string;
+  description: string;
+  imageUrl: string;
+  lastFetched: string;
+  lastError: string;
+  episodes: number;
+}
+export interface EpisodeRow {
+  id: number;
+  podcastId: number;
+  guid: string;
+  title: string;
+  published: number;
+  url: string;
+  mime: string;
+  duration: number;
+  description: string;
+}
+interface EpisodeDbRow { id: number; podcast_id: number; guid: string; title: string; published: number; url: string; mime: string; duration: number; description: string }
+const episodeRow = (r: EpisodeDbRow): EpisodeRow => ({ id: r.id, podcastId: r.podcast_id, guid: r.guid, title: r.title, published: r.published, url: r.url, mime: r.mime, duration: r.duration, description: r.description });
 
 /** The station library and the list of radios, stored in SQLite. */
 export class SqliteLibrary implements LibraryReader {
@@ -162,6 +186,61 @@ export class SqliteLibrary implements LibraryReader {
 
   setSetting(key: string, value: string): void {
     this.#db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
+  }
+
+  // ---- podcasts ----
+  addPodcast(feedUrl: string, feed: { title: string; description: string; imageUrl: string }): PodcastRow {
+    this.#db
+      .prepare('INSERT INTO podcast (feed_url, title, description, image_url, last_fetched) VALUES (?, ?, ?, ?, datetime(\'now\')) ON CONFLICT(feed_url) DO NOTHING')
+      .run(feedUrl, feed.title, feed.description, feed.imageUrl);
+    return this.#podcastBy('feed_url', feedUrl)!;
+  }
+
+  #podcastBy(col: 'id' | 'feed_url', value: number | string): PodcastRow | null {
+    const r = this.#db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM podcast_episode e WHERE e.podcast_id = p.id) AS episodes FROM podcast p WHERE p.${col} = ?`).get(value) as unknown as
+      | { id: number; feed_url: string; title: string; description: string; image_url: string; last_fetched: string; last_error: string; episodes: number }
+      | undefined;
+    return r ? { id: r.id, feedUrl: r.feed_url, title: r.title, description: r.description, imageUrl: r.image_url, lastFetched: r.last_fetched, lastError: r.last_error, episodes: r.episodes } : null;
+  }
+
+  getPodcast(id: number): PodcastRow | null {
+    return this.#podcastBy('id', id);
+  }
+
+  listPodcasts(): PodcastRow[] {
+    const ids = this.#db.prepare('SELECT id FROM podcast ORDER BY title COLLATE NOCASE').all() as unknown as { id: number }[];
+    return ids.map((r) => this.#podcastBy('id', r.id)!);
+  }
+
+  deletePodcast(id: number): boolean {
+    return this.#db.prepare('DELETE FROM podcast WHERE id = ?').run(id).changes > 0;
+  }
+
+  /** Stores what a feed fetch found: the details of the podcast and its episodes (new ones are added, known ones updated). Keeps the newest `keep` episodes. */
+  saveFeed(id: number, feed: Feed, keep = 100): void {
+    this.#db.prepare("UPDATE podcast SET title = ?, description = ?, image_url = ?, last_fetched = datetime('now'), last_error = '' WHERE id = ?").run(feed.title, feed.description, feed.imageUrl, id);
+    const up = this.#db.prepare(
+      `INSERT INTO podcast_episode (podcast_id, guid, title, published, url, mime, duration, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(podcast_id, guid) DO UPDATE SET title = excluded.title, published = excluded.published, url = excluded.url, mime = excluded.mime, duration = excluded.duration, description = excluded.description`,
+    );
+    for (const e of feed.episodes.slice(0, keep)) up.run(id, e.guid, e.title, e.published, e.url, e.mime, e.duration, e.description);
+    this.#db
+      .prepare('DELETE FROM podcast_episode WHERE podcast_id = ? AND id NOT IN (SELECT id FROM podcast_episode WHERE podcast_id = ? ORDER BY published DESC, id DESC LIMIT ?)')
+      .run(id, id, keep);
+  }
+
+  podcastFailed(id: number, error: string): void {
+    this.#db.prepare("UPDATE podcast SET last_fetched = datetime('now'), last_error = ? WHERE id = ?").run(error.slice(0, 300), id);
+  }
+
+  listEpisodes(podcastId: number, limit = 100): EpisodeRow[] {
+    const rows = this.#db.prepare('SELECT * FROM podcast_episode WHERE podcast_id = ? ORDER BY published DESC, id DESC LIMIT ?').all(podcastId, limit) as unknown as EpisodeDbRow[];
+    return rows.map(episodeRow);
+  }
+
+  getEpisode(id: number): EpisodeRow | null {
+    const r = this.#db.prepare('SELECT * FROM podcast_episode WHERE id = ?').get(id) as unknown as EpisodeDbRow | undefined;
+    return r ? episodeRow(r) : null;
   }
 
   deleteStation(id: number): boolean {

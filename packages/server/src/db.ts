@@ -72,6 +72,31 @@ const MIGRATIONS: string[] = [
     locations = CASE WHEN location <> '' THEN json_array(location) ELSE '[]' END,
     station_groups = CASE WHEN collection <> '' THEN json_array(collection) ELSE '[]' END;
   `,
+  `
+  CREATE TABLE podcast (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    feed_url TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    image_url TEXT NOT NULL DEFAULT '',
+    last_fetched TEXT NOT NULL DEFAULT '',
+    last_error TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE podcast_episode (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    podcast_id INTEGER NOT NULL REFERENCES podcast(id) ON DELETE CASCADE,
+    guid TEXT NOT NULL,
+    title TEXT NOT NULL,
+    published INTEGER NOT NULL DEFAULT 0,
+    url TEXT NOT NULL,
+    mime TEXT NOT NULL DEFAULT 'audio/mpeg',
+    duration INTEGER NOT NULL DEFAULT 0,
+    description TEXT NOT NULL DEFAULT '',
+    UNIQUE (podcast_id, guid)
+  );
+  CREATE INDEX podcast_episode_podcast ON podcast_episode(podcast_id, published DESC);
+  `,
 ];
 
 export function openDb(file: string): DatabaseSync {
