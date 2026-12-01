@@ -97,6 +97,21 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX podcast_episode_podcast ON podcast_episode(podcast_id, published DESC);
   `,
+  `
+  CREATE TABLE user (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    token_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE favourite (
+    user_id INTEGER NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+    station_id INTEGER NOT NULL REFERENCES station(id) ON DELETE CASCADE,
+    added_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (user_id, station_id)
+  );
+  ALTER TABLE radio ADD COLUMN user_id INTEGER REFERENCES user(id) ON DELETE SET NULL;
+  `,
 ];
 
 export function openDb(file: string): DatabaseSync {

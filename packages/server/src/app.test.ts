@@ -417,3 +417,45 @@ test('podcasts show on the radio as a folder with episodes that look like statio
   assert.match(one, /<StationFormat>Podcast<\/StationFormat>/);
   await app.close();
 });
+
+test('users: the admin creates them, each signs in with their own token and keeps favourites that show on their radio', async () => {
+  const { app, library } = await setup();
+  const station = library.createStation({ name: 'FIP', streamUrl: 'https://icecast.radiofrance.fr/fip-hifi.aac', logoId: null, description: '', countries: [], languages: [], tags: [], transformer: 'none', proxyMode: 'auto', groups: [], metadataSource: '', titleTemplate: '', directoryId: '' } as never);
+  const other = library.createStation({ name: 'Other', streamUrl: 'https://example.org/o.mp3', logoId: null, description: '', countries: [], languages: [], tags: [], transformer: 'none', proxyMode: 'auto', groups: [], metadataSource: '', titleTemplate: '', directoryId: '' } as never);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/users', payload: { name: 'Ana' } })).statusCode, 401);
+  const made = await app.inject({ method: 'POST', url: '/api/v1/users', headers: auth, payload: { name: 'Ana' } });
+  assert.equal(made.statusCode, 201);
+  const { id, token } = made.json() as { id: number; token: string };
+  assert.ok(token.length >= 30);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/users', headers: auth, payload: { name: 'ana' } })).statusCode, 409); // names are unique, whatever the case
+  assert.ok(!JSON.stringify((await app.inject({ method: 'GET', url: '/api/v1/users', headers: auth })).json()).includes(token)); // the token is not listed
+  // her own token works as a bearer token for her favourites, but is not an admin token
+  const hers = { authorization: `Bearer ${token}` };
+  assert.equal((await app.inject({ method: 'PUT', url: `/api/v1/users/${id}/favourites/${station.id}`, headers: hers })).statusCode, 200);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/users', headers: hers, payload: { name: 'Eve' } })).statusCode, 401);
+  assert.equal((await app.inject({ method: 'PUT', url: `/api/v1/users/${id}/favourites/${other.id}` })).statusCode, 401);
+  assert.deepEqual((await app.inject({ method: 'GET', url: `/api/v1/users/${id}/favourites`, headers: auth })).json(), [station.id]);
+  // signing in sets a cookie that identifies her
+  const login = await app.inject({ method: 'POST', url: '/api/v1/login', payload: { token } });
+  assert.equal(login.statusCode, 200);
+  assert.equal(login.json().user.name, 'Ana');
+  const cookie = String(login.headers['set-cookie']).split(';')[0]!;
+  const session = (await app.inject({ method: 'GET', url: '/api/v1/session', headers: { cookie } })).json();
+  assert.deepEqual([session.admin, session.user.name], [false, 'Ana']);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/login', payload: { token: 'wrong' } })).statusCode, 401);
+  // her radio shows her favourites
+  library.touchRadio(MAC, '10.0.0.9');
+  const radioId = library.listRadios()[0]!.id;
+  assert.equal((await app.inject({ method: 'PUT', url: `/api/v1/radios/${radioId}/user`, headers: auth, payload: { userId: id } })).statusCode, 200);
+  const root = (await app.inject({ url: `/setupapp/Roberts/asp/BrowseXML/loginXML.asp?gofile=&mac=${MAC}&dlang=eng`, headers: { host: 'radio.test' } })).body;
+  assert.match(root, /<Title>Favourites<\/Title>/);
+  const favs = (await app.inject({ url: `/list?tid=1&fav=1&mac=${MAC}`, headers: { host: 'radio.test' } })).body;
+  assert.match(favs, /<StationName>FIP<\/StationName>/);
+  assert.doesNotMatch(favs, /Other/);
+  // a new token ends her old session
+  const fresh = (await app.inject({ method: 'POST', url: `/api/v1/users/${id}/token`, headers: auth })).json() as { token: string };
+  assert.notEqual(fresh.token, token);
+  assert.equal((await app.inject({ method: 'GET', url: '/api/v1/session', headers: { cookie } })).json().user, null);
+  assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/users/${id}`, headers: auth })).statusCode, 200);
+  await app.close();
+});

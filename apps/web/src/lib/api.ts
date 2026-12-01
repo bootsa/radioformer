@@ -54,6 +54,12 @@ export interface Episode {
 	url: string;
 }
 
+export interface User {
+	id: number;
+	name: string;
+	createdAt: string;
+}
+
 export class ApiError extends Error {
 	status: number;
 	constructor(message: string, status: number) {
@@ -101,9 +107,16 @@ export type Command =
 	| { type: 'closeMenu' };
 
 export const api = {
-	session: () => request<{ admin: boolean; writable: boolean }>('/api/v1/session'),
-	login: (token: string) => request<{ admin: boolean }>('/api/v1/login', post({ token })),
+	session: () => request<{ admin: boolean; writable: boolean; user: { id: number; name: string } | null }>('/api/v1/session'),
+	login: (token: string) => request<{ admin: boolean; user: { id: number; name: string } | null }>('/api/v1/login', post({ token })),
 	logout: () => request<{ admin: boolean }>('/api/v1/logout', post({})),
+	users: () => request<User[]>('/api/v1/users'),
+	createUser: (name: string) => request<User & { token: string }>('/api/v1/users', post({ name })),
+	newUserToken: (id: number) => request<{ id: number; token: string }>(`/api/v1/users/${id}/token`, post({})),
+	deleteUser: (id: number) => request<{ ok: boolean }>(`/api/v1/users/${id}`, { method: 'DELETE' }),
+	favourites: (userId: number) => request<number[]>(`/api/v1/users/${userId}/favourites`),
+	setFavourite: (userId: number, stationId: number, on: boolean) => request<number[]>(`/api/v1/users/${userId}/favourites/${stationId}`, { method: on ? 'PUT' : 'DELETE' }),
+	setRadioUser: (radioId: number, userId: number | null) => request<{ ok: boolean }>(`/api/v1/radios/${radioId}/user`, { method: 'PUT', body: JSON.stringify({ userId }) }),
 	radios: () => request<RadioInfo[]>('/api/v1/radios'),
 	updateRadio: (id: number, patch: { label?: string; host?: string; pin?: string }) =>
 		request<RadioInfo>(`/api/v1/radios/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),

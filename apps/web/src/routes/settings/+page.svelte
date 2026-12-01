@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { hostnameFor } from '@radioformer/core';
 	import { toast } from 'svelte-sonner';
-	import { api, ApiError, type ModelList, type Settings } from '#lib/api.js';
+	import { api, ApiError, type ModelList, type Settings, type User } from '#lib/api.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -15,6 +15,11 @@
 	let busy = $state(false);
 	let models = $state<ModelList | null>(null);
 	let modelUrl = $state('');
+	let users = $state<User[]>([]);
+	let radios = $state<{ id: number; label: string; mac: string; userId?: number | null }[]>([]);
+	let newUser = $state('');
+	/** A token is shown once, right after it is made. */
+	let shownToken = $state<{ name: string; token: string } | null>(null);
 
 	const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong');
 
@@ -29,6 +34,56 @@
 	$effect(() => {
 		api.models().then((m) => (models = m)).catch((e: unknown) => toast.error(message(e)));
 	});
+
+	async function loadUsers() {
+		if (!session.admin) return;
+		try {
+			users = await api.users();
+			radios = (await api.radios()) as typeof radios;
+		} catch (e) {
+			toast.error(message(e));
+		}
+	}
+	$effect(() => {
+		if (session.admin) void loadUsers();
+	});
+
+	async function addUser(e: SubmitEvent) {
+		e.preventDefault();
+		try {
+			const u = await api.createUser(newUser.trim());
+			shownToken = { name: u.name, token: u.token };
+			newUser = '';
+			await loadUsers();
+		} catch (err) {
+			toast.error(message(err));
+		}
+	}
+	async function resetToken(u: User) {
+		if (!confirm(`Make a new token for ${u.name}? Their old token and sign-ins stop working.`)) return;
+		try {
+			shownToken = { name: u.name, token: (await api.newUserToken(u.id)).token };
+		} catch (err) {
+			toast.error(message(err));
+		}
+	}
+	async function removeUser(u: User) {
+		if (!confirm(`Remove ${u.name} and their favourites?`)) return;
+		try {
+			await api.deleteUser(u.id);
+			await loadUsers();
+		} catch (err) {
+			toast.error(message(err));
+		}
+	}
+	async function assign(radioId: number, value: string) {
+		try {
+			await api.setRadioUser(radioId, value === '' ? null : Number(value));
+			await loadUsers();
+		} catch (err) {
+			toast.error(message(err));
+		}
+	}
 
 	async function importModel(body: { url: string } | { profile: unknown }) {
 		busy = true;
@@ -182,6 +237,56 @@
 				</div>
 			</Card.Content>
 		</Card.Root>
+
+		{#if session.admin}
+			<Card.Root>
+				<Card.Header>
+					<Card.Title>Users</Card.Title>
+					<Card.Description>Each person gets a token to sign in with. They keep their own favourites, and a radio can belong to a user so that it shows their favourites. Only the admin token changes stations and settings.</Card.Description>
+				</Card.Header>
+				<Card.Content>
+					{#if shownToken}
+						<div class="bg-muted mb-3 rounded-md p-3 text-sm">
+							Token for <strong>{shownToken.name}</strong> (shown only now, copy it): <code class="break-all">{shownToken.token}</code>
+							<div class="mt-2"><Button variant="outline" size="sm" onclick={() => (shownToken = null)}>Done</Button></div>
+						</div>
+					{/if}
+					<ul class="mb-3 flex flex-col gap-1 text-sm">
+						{#each users as u (u.id)}
+							<li class="flex items-center justify-between gap-2">
+								<span>{u.name}</span>
+								<span class="flex gap-1">
+									<Button variant="outline" size="sm" onclick={() => resetToken(u)}>New token</Button>
+									<Button variant="outline" size="sm" onclick={() => removeUser(u)}>Remove</Button>
+								</span>
+							</li>
+						{/each}
+						{#if users.length === 0}<li class="text-muted-foreground">No users yet.</li>{/if}
+					</ul>
+					<form class="flex flex-wrap items-end gap-2" onsubmit={addUser}>
+						<div class="min-w-48 flex-1">
+							<Label for="new-user">New user</Label>
+							<Input id="new-user" maxlength={40} placeholder="Name" bind:value={newUser} />
+						</div>
+						<Button type="submit" disabled={!newUser.trim()}>Add</Button>
+					</form>
+					{#if radios.length > 0}
+						<h3 class="mt-4 mb-1 text-sm font-medium">Whose radio is it?</h3>
+						<ul class="flex flex-col gap-1 text-sm">
+							{#each radios as r (r.id)}
+								<li class="flex items-center justify-between gap-2">
+									<span>{r.label || `Radio ${r.id}`}</span>
+									<select class="border-input bg-background h-8 rounded-md border px-2 text-sm" value={r.userId ?? ''} onchange={(e) => assign(r.id, e.currentTarget.value)}>
+										<option value="">Nobody</option>
+										{#each users as u (u.id)}<option value={u.id}>{u.name}</option>{/each}
+									</select>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</Card.Content>
+			</Card.Root>
+		{/if}
 
 		<Card.Root>
 			<Card.Header>

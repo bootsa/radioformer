@@ -52,6 +52,8 @@ export interface RadioRow {
   lastIp: string;
   /** Address of the radio's control interface (empty until set). */
   host: string;
+  /** The user this radio belongs to (their favourites show on it), or null. */
+  userId: number | null;
 }
 
 export interface RadioSettings {
@@ -87,6 +89,12 @@ export interface EpisodeRow {
 }
 interface EpisodeDbRow { id: number; podcast_id: number; guid: string; title: string; published: number; url: string; mime: string; duration: number; description: string }
 const episodeRow = (r: EpisodeDbRow): EpisodeRow => ({ id: r.id, podcastId: r.podcast_id, guid: r.guid, title: r.title, published: r.published, url: r.url, mime: r.mime, duration: r.duration, description: r.description });
+
+export interface UserRow {
+  id: number;
+  name: string;
+  createdAt: string;
+}
 
 /** The station library and the list of radios, stored in SQLite. */
 export class SqliteLibrary implements LibraryReader {
@@ -188,6 +196,70 @@ export class SqliteLibrary implements LibraryReader {
     this.#db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
   }
 
+  // ---- users and favourites ----
+  createUser(name: string, tokenHash: string): UserRow | null {
+    try {
+      const r = this.#db.prepare('INSERT INTO user (name, token_hash) VALUES (?, ?)').run(name, tokenHash);
+      return this.getUser(Number(r.lastInsertRowid));
+    } catch {
+      return null; // the name is taken
+    }
+  }
+
+  getUser(id: number): UserRow | null {
+    const r = this.#db.prepare('SELECT id, name, created_at FROM user WHERE id = ?').get(id) as unknown as { id: number; name: string; created_at: string } | undefined;
+    return r ? { id: r.id, name: r.name, createdAt: r.created_at } : null;
+  }
+
+  listUsers(): UserRow[] {
+    const rows = this.#db.prepare('SELECT id, name, created_at FROM user ORDER BY name COLLATE NOCASE').all() as unknown as { id: number; name: string; created_at: string }[];
+    return rows.map((r) => ({ id: r.id, name: r.name, createdAt: r.created_at }));
+  }
+
+  userByTokenHash(hash: string): UserRow | null {
+    const r = this.#db.prepare('SELECT id FROM user WHERE token_hash = ?').get(hash) as unknown as { id: number } | undefined;
+    return r ? this.getUser(r.id) : null;
+  }
+
+  /** The stored hash of a user's token (used to sign their session cookie, so a new token ends old sessions). */
+  userTokenHash(id: number): string | null {
+    const r = this.#db.prepare('SELECT token_hash FROM user WHERE id = ?').get(id) as unknown as { token_hash: string } | undefined;
+    return r?.token_hash ?? null;
+  }
+
+  setUserToken(id: number, tokenHash: string): boolean {
+    return this.#db.prepare('UPDATE user SET token_hash = ? WHERE id = ?').run(tokenHash, id).changes > 0;
+  }
+
+  deleteUser(id: number): boolean {
+    return this.#db.prepare('DELETE FROM user WHERE id = ?').run(id).changes > 0;
+  }
+
+  favouriteIds(userId: number): number[] {
+    return (this.#db.prepare('SELECT station_id FROM favourite WHERE user_id = ? ORDER BY added_at, station_id').all(userId) as unknown as { station_id: number }[]).map((r) => r.station_id);
+  }
+
+  setFavourite(userId: number, stationId: number, on: boolean): boolean {
+    if (!on) return this.#db.prepare('DELETE FROM favourite WHERE user_id = ? AND station_id = ?').run(userId, stationId).changes > 0;
+    return this.#db.prepare('INSERT OR IGNORE INTO favourite (user_id, station_id) SELECT ?, id FROM station WHERE id = ?').run(userId, stationId).changes > 0;
+  }
+
+  setRadioUser(radioId: number, userId: number | null): boolean {
+    return this.#db.prepare('UPDATE radio SET user_id = ? WHERE id = ?').run(userId, radioId).changes > 0;
+  }
+
+  radioUser(radioId: number): number | null {
+    return (this.#db.prepare('SELECT user_id FROM radio WHERE id = ?').get(radioId) as unknown as { user_id: number | null } | undefined)?.user_id ?? null;
+  }
+
+  /** The favourites of the user a radio is assigned to (empty when the radio has no user). */
+  favouritesForRadio(mac: string): Station[] {
+    const row = this.#db.prepare('SELECT user_id FROM radio WHERE mac = ?').get(mac) as unknown as { user_id: number | null } | undefined;
+    if (!row?.user_id) return [];
+    const ids = new Set(this.favouriteIds(row.user_id));
+    return this.listStations().filter((s) => ids.has(s.id));
+  }
+
   // ---- podcasts ----
   addPodcast(feedUrl: string, feed: { title: string; description: string; imageUrl: string }): PodcastRow {
     this.#db
@@ -275,16 +347,16 @@ export class SqliteLibrary implements LibraryReader {
 
   listRadios(): RadioRow[] {
     const rows = this.#db.prepare('SELECT * FROM radio ORDER BY last_seen DESC').all() as unknown as {
-      id: number; mac: string; label: string; first_seen: string; last_seen: string; last_ip: string; host: string;
+      id: number; mac: string; label: string; first_seen: string; last_seen: string; last_ip: string; host: string; user_id: number | null;
     }[];
-    return rows.map((r) => ({ id: r.id, mac: r.mac, label: r.label, firstSeen: r.first_seen, lastSeen: r.last_seen, lastIp: r.last_ip, host: r.host }));
+    return rows.map((r) => ({ id: r.id, mac: r.mac, label: r.label, firstSeen: r.first_seen, lastSeen: r.last_seen, lastIp: r.last_ip, host: r.host, userId: r.user_id }));
   }
 
   getRadio(id: number): (RadioRow & { pin: string }) | null {
     const r = this.#db.prepare('SELECT * FROM radio WHERE id = ?').get(id) as unknown as
-      | { id: number; mac: string; label: string; first_seen: string; last_seen: string; last_ip: string; host: string; pin: string }
+      | { id: number; mac: string; label: string; first_seen: string; last_seen: string; last_ip: string; host: string; pin: string; user_id: number | null }
       | undefined;
-    return r ? { id: r.id, mac: r.mac, label: r.label, firstSeen: r.first_seen, lastSeen: r.last_seen, lastIp: r.last_ip, host: r.host, pin: r.pin } : null;
+    return r ? { id: r.id, mac: r.mac, label: r.label, firstSeen: r.first_seen, lastSeen: r.last_seen, lastIp: r.last_ip, host: r.host, pin: r.pin, userId: r.user_id } : null;
   }
 
   updateRadio(id: number, label: string, settings: RadioSettings): boolean {

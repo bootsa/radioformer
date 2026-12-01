@@ -16,8 +16,9 @@
 		busy = true;
 		error = '';
 		try {
-			await api.login(token);
-			session.admin = true;
+			const r = await api.login(token);
+			session.admin = r.admin;
+			session.user = r.user;
 			await goto('/');
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not reach the server';
@@ -32,12 +33,12 @@
 		<Card.Header>
 			<Card.Title>Sign in</Card.Title>
 			<Card.Description>
-				{#if session.writable}Enter the admin token of this Radioformer server.{:else}This server has no admin token set, so it is read-only. Set <code>ADMIN_TOKEN</code> to sign in.{/if}
+				{#if session.writable}Enter the admin token of this Radioformer server, or your own token.{:else}This server has no admin token set, so it is read-only. Set <code>ADMIN_TOKEN</code> to sign in.{/if}
 			</Card.Description>
 		</Card.Header>
 		<Card.Content>
 			<form class="flex flex-col gap-3" onsubmit={submit}>
-				<Label for="token">Admin token</Label>
+				<Label for="token">Token</Label>
 				<Input id="token" type="password" autocomplete="current-password" bind:value={token} disabled={!session.writable} />
 				{#if error}<p class="text-destructive text-sm" role="alert">{error}</p>{/if}
 				<Button type="submit" disabled={busy || !token || !session.writable}>Sign in</Button>

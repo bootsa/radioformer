@@ -6,7 +6,7 @@ import { handleXml } from '@radioformer/protocol-xml';
 import { connectStream } from '@radioformer/stream';
 import { z } from 'zod';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { clearSessionCookie, constantTimeEqual, isAdmin, setSessionCookie } from './auth.ts';
+import { clearSessionCookie, clearUserCookie, constantTimeEqual, isAdmin, setSessionCookie } from './auth.ts';
 import type { Config } from './config.ts';
 import { convertRadioApi } from './import-radioapi.ts';
 import { NewStation, type SqliteLibrary } from './library.ts';
@@ -22,6 +22,7 @@ import { registerRadioRoutes } from './radio-routes.ts';
 import { RadioManager } from './radios.ts';
 import { ModelStore, fetchModelFile } from './models.ts';
 import { PodcastService, fetchPublicText } from './podcasts.ts';
+import { hashToken, newUserToken, setUserCookie, userIdOf, userSessionValue } from './auth.ts';
 import { Readable } from 'node:stream';
 
 export const VERSION = '0.1.0';
@@ -58,6 +59,7 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
     const res = foreignStation ? null : handleXml(url.pathname, url.searchParams, {
       library,
       podcasts: library,
+      favourites: (mac) => library.favouritesForRadio(mac),
       dev: library.getSetting('dev') === 'true',
       devFolders,
       url: (p) => `${base}${p}`,
@@ -230,17 +232,32 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
   }
 
   // ---- sign-in for the web app ----
-  app.get('/api/v1/session', async (req) => ({ admin: isAdmin(req, config.ADMIN_TOKEN), writable: Boolean(config.ADMIN_TOKEN) }));
+  /** The signed-in user (not the admin), from their own token or session. */
+  const currentUser = (req: FastifyRequest) => {
+    const id = userIdOf(req, config.ADMIN_TOKEN, { byTokenHash: (h) => library.userByTokenHash(h)?.id ?? null, tokenHashOf: (i) => library.userTokenHash(i) });
+    return id === null ? null : library.getUser(id);
+  };
+  app.get('/api/v1/session', async (req) => {
+    const user = currentUser(req);
+    return { admin: isAdmin(req, config.ADMIN_TOKEN), writable: Boolean(config.ADMIN_TOKEN), user: user ? { id: user.id, name: user.name } : null };
+  });
   app.post('/api/v1/login', async (req, reply) => {
     if (!config.ADMIN_TOKEN) return reply.code(403).send({ error: 'sign-in is off: set ADMIN_TOKEN' });
     const token = (req.body as { token?: unknown } | null)?.token;
-    if (typeof token !== 'string' || !constantTimeEqual(token, config.ADMIN_TOKEN)) return reply.code(401).send({ error: 'wrong token' });
-    setSessionCookie(reply, config.ADMIN_TOKEN);
-    return { admin: true };
+    if (typeof token !== 'string') return reply.code(401).send({ error: 'wrong token' });
+    if (constantTimeEqual(token, config.ADMIN_TOKEN)) {
+      setSessionCookie(reply, config.ADMIN_TOKEN);
+      return { admin: true, user: null };
+    }
+    const user = library.userByTokenHash(hashToken(token));
+    if (!user) return reply.code(401).send({ error: 'wrong token' });
+    setUserCookie(reply, userSessionValue(config.ADMIN_TOKEN, user.id, library.userTokenHash(user.id)!));
+    return { admin: false, user: { id: user.id, name: user.name } };
   });
   app.post('/api/v1/logout', async (_req, reply) => {
     clearSessionCookie(reply);
-    return { admin: false };
+    clearUserCookie(reply);
+    return { admin: false, user: null };
   });
 
   // Counterparts of a station in the radio's original directory, to give it the same id
@@ -334,6 +351,62 @@ export async function buildApp(config: AppConfig, library: SqliteLibrary, deps: 
     const body = Readable.fromWeb(res.body as never);
     body.on('error', () => reply.raw.destroy());
     body.pipe(reply.raw);
+  });
+
+  // ---- users and their favourites ----
+  app.get('/api/v1/users', async (req, reply) => {
+    const denied = requireAdmin(req);
+    if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
+    return library.listUsers();
+  });
+  app.post('/api/v1/users', async (req, reply) => {
+    const denied = requireAdmin(req);
+    if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
+    const body = z.object({ name: z.string().trim().min(1).max(40) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: 'send a name (1 to 40 characters)' });
+    const token = newUserToken();
+    const user = library.createUser(body.data.name, hashToken(token));
+    if (!user) return reply.code(409).send({ error: 'that name is taken' });
+    return reply.code(201).send({ ...user, token }); // the token is shown this once
+  });
+  app.post<{ Params: { id: string } }>('/api/v1/users/:id/token', async (req, reply) => {
+    const denied = requireAdmin(req);
+    if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
+    const id = Number(req.params.id);
+    const token = newUserToken();
+    return library.setUserToken(id, hashToken(token)) ? { id, token } : reply.code(404).send({ error: 'unknown user' });
+  });
+  app.delete<{ Params: { id: string } }>('/api/v1/users/:id', async (req, reply) => {
+    const denied = requireAdmin(req);
+    if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
+    return library.deleteUser(Number(req.params.id)) ? { ok: true } : reply.code(404).send({ error: 'unknown user' });
+  });
+  /** A user's favourites can be read and changed by that user or the admin. */
+  const mayUse = (req: FastifyRequest, userId: number): boolean => isAdmin(req, config.ADMIN_TOKEN) || currentUser(req)?.id === userId;
+  app.get<{ Params: { id: string } }>('/api/v1/users/:id/favourites', async (req, reply) => {
+    const id = Number(req.params.id);
+    if (!mayUse(req, id)) return reply.code(401).send({ error: 'sign in as that user' });
+    return library.getUser(id) ? library.favouriteIds(id) : reply.code(404).send({ error: 'unknown user' });
+  });
+  app.put<{ Params: { id: string; station: string } }>('/api/v1/users/:id/favourites/:station', async (req, reply) => {
+    const id = Number(req.params.id);
+    if (!mayUse(req, id)) return reply.code(401).send({ error: 'sign in as that user' });
+    return library.setFavourite(id, Number(req.params.station), true) || library.favouriteIds(id).includes(Number(req.params.station)) ? library.favouriteIds(id) : reply.code(404).send({ error: 'unknown station or user' });
+  });
+  app.delete<{ Params: { id: string; station: string } }>('/api/v1/users/:id/favourites/:station', async (req, reply) => {
+    const id = Number(req.params.id);
+    if (!mayUse(req, id)) return reply.code(401).send({ error: 'sign in as that user' });
+    library.setFavourite(id, Number(req.params.station), false);
+    return library.favouriteIds(id);
+  });
+  /** Whose favourites a radio shows: `{ "userId": 2 }`, or null for nobody. */
+  app.put<{ Params: { id: string } }>('/api/v1/radios/:id/user', async (req, reply) => {
+    const denied = requireAdmin(req);
+    if (denied) return reply.code(config.ADMIN_TOKEN ? 401 : 403).send({ error: denied });
+    const body = z.object({ userId: z.number().int().positive().nullable() }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: 'send userId as a number, or null' });
+    if (body.data.userId !== null && !library.getUser(body.data.userId)) return reply.code(404).send({ error: 'unknown user' });
+    return library.setRadioUser(Number(req.params.id), body.data.userId) ? { ok: true } : reply.code(404).send({ error: 'unknown radio' });
   });
 
   // ---- radio models (what is special about each kind of radio) ----

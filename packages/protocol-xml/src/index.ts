@@ -13,6 +13,8 @@ export interface PodcastReader {
 
 export interface XmlContext {
   library: LibraryReader;
+  /** The favourites of the user the radio with this device id belongs to. */
+  favourites?(mac: string): Station[];
   /** Podcasts, when there are any: shown as a "Podcasts" folder. */
   podcasts?: PodcastReader;
   /** Absolute URL for a path on this server, as the radio reaches it (`http://host:port/...`). */
@@ -139,11 +141,17 @@ export function handleXml(path: string, query: URLSearchParams, ctx: XmlContext)
     const own = (node?.stations ?? []).map((s) => stationItem(ctx, s, false));
     const withBrowse = cat === '' && urlOf === listUrl && normal.length > 0 ? [dir(ctx, 'Browse', browseUrl('index'))] : [];
     const withPodcasts = cat === '' && urlOf === listUrl && (ctx.podcasts?.listPodcasts().length ?? 0) > 0 ? [dir(ctx, 'Podcasts', podcastUrl('list'))] : [];
-    const { shown, total } = paged([...withBrowse, ...withPodcasts, ...dirs, ...own], query);
+    const withFavourites = cat === '' && urlOf === listUrl && favourites.length > 0 ? [dir(ctx, 'Favourites', '/list?tid=1&fav=1')] : [];
+    const { shown, total } = paged([...withFavourites, ...withBrowse, ...withPodcasts, ...dirs, ...own], query);
     return ok(renderList([...(back ? [previous(ctx, back)] : []), ...shown], total));
   };
 
+  const favourites = mac ? ctx.favourites?.(mac) ?? [] : [];
   const podcastUrl = (which: string) => `/list?tid=1&pod=${which}`;
+  if (path === '/list' && query.get('fav')) {
+    const { shown, total } = paged(favourites.map((s) => stationItem(ctx, s, false)), query);
+    return ok(renderList([previous(ctx, treeTop), ...shown], total));
+  }
   if (path === '/list' && query.get('pod') && ctx.podcasts) {
     const which = query.get('pod')!;
     if (which === 'list') {
