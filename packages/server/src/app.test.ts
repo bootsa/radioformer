@@ -420,8 +420,8 @@ test('podcasts show on the radio as a folder with episodes that look like statio
 
 test('users: the admin creates them, each signs in with their own token and keeps favourites that show on their radio', async () => {
   const { app, library } = await setup();
-  const station = library.createStation({ name: 'FIP', streamUrl: 'https://icecast.radiofrance.fr/fip-hifi.aac', logoId: null, description: '', countries: [], languages: [], tags: [], transformer: 'none', proxyMode: 'auto', groups: [], metadataSource: '', titleTemplate: '', directoryId: '' } as never);
-  const other = library.createStation({ name: 'Other', streamUrl: 'https://example.org/o.mp3', logoId: null, description: '', countries: [], languages: [], tags: [], transformer: 'none', proxyMode: 'auto', groups: [], metadataSource: '', titleTemplate: '', directoryId: '' } as never);
+  const station = library.createStation({ name: 'FIP', streamUrl: 'https://icecast.radiofrance.fr/fip-hifi.aac', logoId: null, description: '', countries: [], languages: [], locations: [], tags: [], transformer: 'none', proxyMode: 'auto', groups: [], metadataSource: '', titleTemplate: '', directoryId: '' } as never);
+  const other = library.createStation({ name: 'Other', streamUrl: 'https://example.org/o.mp3', logoId: null, description: '', countries: [], languages: [], locations: [], tags: [], transformer: 'none', proxyMode: 'auto', groups: [], metadataSource: '', titleTemplate: '', directoryId: '' } as never);
   assert.equal((await app.inject({ method: 'POST', url: '/api/v1/users', payload: { name: 'Ana' } })).statusCode, 401);
   const made = await app.inject({ method: 'POST', url: '/api/v1/users', headers: auth, payload: { name: 'Ana' } });
   assert.equal(made.statusCode, 201);
