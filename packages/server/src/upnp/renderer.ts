@@ -85,13 +85,51 @@ export function soapAction(h: FaceRequest['headers']): string {
   return raw.split('#')[1] ?? '';
 }
 
-export function deviceDescription(opts: { uuid: string; name: string; modelName: string; manufacturer: string; vendorId?: string; features?: string }): string {
+/** Details of the real radio's description that apps show (UNDOK's settings page shows the model name and the picture). */
+export interface RadioDetails {
+  modelNumber?: string;
+  modelDescription?: string;
+  modelUrl?: string;
+  manufacturerUrl?: string;
+  serialNumber?: string;
+  icons?: { mimetype: string; width: string; height: string; depth: string; url: string }[];
+}
+
+export function deviceDescription(opts: { uuid: string; name: string; modelName: string; manufacturer: string; vendorId?: string; features?: string; details?: RadioDetails }): string {
+  const d = opts.details ?? {};
+  const tag = (name: string, v: string | undefined) => (v ? `<${name}>${xmlText(v)}</${name}>` : '');
+  const icons = d.icons?.length
+    ? `<iconList>${d.icons.map((i) => `<icon><mimetype>${xmlText(i.mimetype)}</mimetype><width>${xmlText(i.width)}</width><height>${xmlText(i.height)}</height><depth>${xmlText(i.depth)}</depth><url>${xmlText(i.url)}</url></icon>`).join('')}</iconList>`
+    : '';
   const services = SERVICES.map(
     (s) =>
       `<service><serviceType>${s.type}</serviceType><serviceId>${s.id}</serviceId><SCPDURL>${RENDERER_PREFIX}/${s.dir}/scpd.xml</SCPDURL><controlURL>${RENDERER_PREFIX}/${s.dir}/control</controlURL><eventSubURL>${RENDERER_PREFIX}/${s.dir}/event</eventSubURL></service>`,
   ).join('');
   return `<?xml version="1.0" encoding="utf-8"?>
-<root xmlns="urn:schemas-upnp-org:device-1-0" xmlns:dlna="urn:schemas-dlna-org:device-1-0" xmlns:fsns="urn:schemas-frontier-silicon-com:ir-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType><friendlyName>${xmlText(opts.name)}</friendlyName><manufacturer>${xmlText(opts.manufacturer)}</manufacturer><modelName>${xmlText(opts.modelName)}</modelName><modelDescription>Radioformer front door</modelDescription><UDN>uuid:${opts.uuid}</UDN><dlna:X_DLNADOC>DMR-1.50</dlna:X_DLNADOC>${opts.vendorId ? `<netRemoteVendorId>${xmlText(opts.vendorId)}</netRemoteVendorId>` : ''}${opts.features ? `<fsns:X_Features>${xmlText(opts.features)}</fsns:X_Features>` : ''}<serviceList>${services}</serviceList></device></root>`;
+<root xmlns="urn:schemas-upnp-org:device-1-0" xmlns:dlna="urn:schemas-dlna-org:device-1-0" xmlns:fsns="urn:schemas-frontier-silicon-com:ir-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType><friendlyName>${xmlText(opts.name)}</friendlyName><manufacturer>${xmlText(opts.manufacturer)}</manufacturer>${tag('manufacturerURL', d.manufacturerUrl)}<modelDescription>${xmlText(d.modelDescription || 'Radioformer front door')}</modelDescription><modelName>${xmlText(opts.modelName)}</modelName>${tag('modelNumber', d.modelNumber)}${tag('modelURL', d.modelUrl)}${tag('serialNumber', d.serialNumber)}<UDN>uuid:${opts.uuid}</UDN>${icons}<dlna:X_DLNADOC>DMR-1.50</dlna:X_DLNADOC>${opts.vendorId ? `<netRemoteVendorId>${xmlText(opts.vendorId)}</netRemoteVendorId>` : ''}${opts.features ? `<fsns:X_Features>${xmlText(opts.features)}</fsns:X_Features>` : ''}<serviceList>${services}</serviceList></device></root>`;
+}
+
+/** The model, serial number and picture of the real radio, so that apps show the same model name and icon for the face. */
+export function radioDetails(body: string, base: string): RadioDetails {
+  const one = (tag: string) => new RegExp(`<${tag}>([^<]*)<`).exec(body)?.[1]?.trim() || undefined;
+  const icons: NonNullable<RadioDetails['icons']> = [];
+  for (const m of body.matchAll(/<icon>([\s\S]*?)<\/icon>/g)) {
+    const b = m[1] ?? '';
+    const f = (t: string) => new RegExp(`<${t}>([^<]*)<`).exec(b)?.[1]?.trim() ?? '';
+    const rel = f('url');
+    if (!rel) continue;
+    try {
+      icons.push({ mimetype: f('mimetype'), width: f('width'), height: f('height'), depth: f('depth'), url: new URL(rel, base).toString() });
+    } catch {
+      /* skip an icon whose address is not usable */
+    }
+  }
+  const out: RadioDetails = { icons };
+  for (const [k, t] of [['modelNumber', 'modelNumber'], ['modelDescription', 'modelDescription'], ['modelUrl', 'modelURL'], ['manufacturerUrl', 'manufacturerURL'], ['serialNumber', 'serialNumber']] as const) {
+    const v = one(t);
+    if (v) out[k] = v;
+  }
+  return out;
 }
 
 export class RendererFace {
@@ -100,7 +138,7 @@ export class RendererFace {
   readonly #scpd = new Map<string, { at: number; text: string }>();
   readonly #events = new Map<ServiceDir, EventState>();
   #base: string | undefined;
-  #identity: { manufacturer: string; modelName: string; vendorId: string; features: string } = { manufacturer: 'Roberts Radio Limited', modelName: 'Radioformer', vendorId: '', features: '' };
+  #identity: { manufacturer: string; modelName: string; vendorId: string; features: string; details: RadioDetails } = { manufacturer: 'Roberts Radio Limited', modelName: 'Radioformer', vendorId: '', features: '', details: {} };
 
   constructor(opts: RendererOptions) {
     this.#opts = opts;
@@ -131,6 +169,7 @@ export class RendererFace {
       // what apps such as UNDOK look for to recognise a radio they can control
       vendorId: /<netRemoteVendorId>([^<]*)</.exec(res.body)?.[1] ?? this.#identity.vendorId,
       features: /<(?:\w+:)?X_Features>([^<]*)</.exec(res.body)?.[1] ?? this.#identity.features,
+      details: radioDetails(res.body, url),
     };
     const value = { base: url, services };
     this.#upstream = { at: Date.now(), value };

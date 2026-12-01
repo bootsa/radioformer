@@ -170,3 +170,16 @@ test('by default the track details reach the radio', async () => {
     radio.server.close();
   }
 });
+
+test('the face passes on the real radio\'s model number, serial number and pictures', async () => {
+  const { radioDetails, deviceDescription } = await import('./renderer.ts');
+  const real = '<root><device><modelDescription>fw 1.0</modelDescription><modelName>RobertsStream94i</modelName><modelNumber>RobertsStream94i</modelNumber><serialNumber>abc123</serialNumber><iconList><icon><mimetype>image/png</mimetype><width>48</width><height>48</height><depth>32</depth><url>/icon.png</url></icon></iconList></device></root>';
+  const d = radioDetails(real, 'http://10.0.0.5:8080/dd.xml');
+  assert.equal(d.modelNumber, 'RobertsStream94i');
+  assert.equal(d.icons?.[0]?.url, 'http://10.0.0.5:8080/icon.png');
+  const xml = deviceDescription({ uuid: 'u', name: 'N', modelName: 'RobertsStream94i', manufacturer: 'R', details: d });
+  assert.match(xml, /<modelNumber>RobertsStream94i<\/modelNumber>/);
+  assert.match(xml, /<serialNumber>abc123<\/serialNumber>/);
+  assert.match(xml, /<iconList><icon><mimetype>image\/png<\/mimetype>.*<url>http:\/\/10\.0\.0\.5:8080\/icon\.png<\/url>/);
+  assert.match(deviceDescription({ uuid: 'u', name: 'N', modelName: 'M', manufacturer: 'R' }), /Radioformer front door/); // without details, as before
+});
