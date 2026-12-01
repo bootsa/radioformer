@@ -14,3 +14,8 @@ Choices made while Steph was away; each is easy to change. Newest last.
 | D8 | 2026-11-24 | Matching to Airable stations is by name search with a human choosing | Automatic matching | Stations page |
 | D9 | 2026-11-24 | Directory searches use an all-zero device id so no radio is identified to the service | Use the radio's id | `SEARCH_DEVICE` in `directory.ts` |
 | D10 | 2026-11-24 | The stopped RadioAPI service is kept (not deleted) for now | Delete it | Coolify, FAMILY, radioapi |
+| D11 | 2026-12-01 | Podcast feeds are parsed by a small hand-written RSS/OPML reader in core, not an XML library (no new dependency while the lockfile cannot be regenerated on the build machine) | `fast-xml-parser` | Replace `parseFeed` in `packages/core/src/podcast.ts` |
+| D12 | 2026-12-01 | Episodes reach the radio as station-like items with ids from 100 000 000 up (`EPISODE_ID_BASE`), so they cannot clash with stations and need no new radio protocol | Separate podcast browse protocol | `episodeItem` in `protocol-xml` |
+| D13 | 2026-12-01 | Episode audio goes through our own `/e/:id` proxy (radios cannot always follow redirects or https; ranges are passed on) | Give the radio the original address | `episodeItem` `StationUrl` |
+| D14 | 2026-12-01 | PinePods and gpodder subscriptions come in by OPML import first (both export it); direct sync is a later step | Sync through the gpodder protocol now | Roadmap item |
+| D15 | 2026-12-01 | Feeds are refreshed every 30 minutes while the server runs and keep the newest 100 episodes | Longer history | `REFRESH_MS`, `keep` in `podcasts.ts` and `library.ts` |

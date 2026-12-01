@@ -34,6 +34,26 @@ export interface ModelList {
 	imported: ModelInfo[];
 }
 
+export interface Podcast {
+	id: number;
+	feedUrl: string;
+	title: string;
+	description: string;
+	imageUrl: string;
+	lastFetched: string;
+	lastError: string;
+	episodes: number;
+}
+export interface Episode {
+	id: number;
+	podcastId: number;
+	title: string;
+	published: number;
+	duration: number;
+	description: string;
+	url: string;
+}
+
 export class ApiError extends Error {
 	status: number;
 	constructor(message: string, status: number) {
@@ -99,6 +119,12 @@ export const api = {
 	deleteStation: (id: number) => request<void>(`/api/v1/stations/${id}`, { method: 'DELETE' }),
 	setStationLogo: (id: number, url: string) => request<{ logoId: number }>(`/api/v1/stations/${id}/logo`, post({ url })),
 	settings: () => request<Settings>('/api/v1/settings'),
+	podcasts: () => request<Podcast[]>('/api/v1/podcasts'),
+	episodes: (id: number) => request<Episode[]>(`/api/v1/podcasts/${id}/episodes`),
+	addPodcast: (url: string) => request<Podcast>('/api/v1/podcasts', { method: 'POST', body: JSON.stringify({ url }) }),
+	importOpml: (opml: string) => request<{ added: string[]; failed: { feedUrl: string; error: string }[] }>('/api/v1/podcasts/import-opml', { method: 'POST', body: JSON.stringify({ opml }) }),
+	refreshPodcast: (id: number) => request<Podcast>(`/api/v1/podcasts/${id}/refresh`, { method: 'POST' }),
+	deletePodcast: (id: number) => request<{ ok: boolean }>(`/api/v1/podcasts/${id}`, { method: 'DELETE' }),
 	models: () => request<ModelList>('/api/v1/models'),
 	importModel: (b: { url: string } | { profile: unknown }) => request<ModelList & { added: string[] }>('/api/v1/models/import', { method: 'POST', body: JSON.stringify(b) }),
 	deleteModel: (id: string) => request<ModelList>(`/api/v1/models/${encodeURIComponent(id)}`, { method: 'DELETE' }),
